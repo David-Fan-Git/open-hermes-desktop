@@ -1,3 +1,9 @@
+/**
+ * Memory 页面 — 内存编辑器（MEMORY.md + USER.md）。
+ * 支持添加/编辑/删除记忆条目、字符限制实时计数、内存 Provider 配置。
+ * 条目以 "§" 分隔符分割，字符限制 2200（MEMORY）/ 1375（USER）。
+ */
+
 import { useState, useEffect, useCallback } from "react";
 import { Plus, Trash, Refresh } from "../../assets/icons";
 import { useI18n } from "../../components/useI18n";

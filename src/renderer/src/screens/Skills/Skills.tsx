@@ -1,3 +1,8 @@
+/**
+ * Skills 页面 — 技能管理（浏览/搜索/安装/卸载）。
+ * 支持内置技能和第三方技能的列表、搜索过滤、SKILL.md 预览、一键安装/卸载。
+ */
+
 import { useState, useEffect, useRef, useCallback } from "react";
 import { Search, X, Download, Trash, Refresh } from "../../assets/icons";
 import { AgentMarkdown } from "../../components/AgentMarkdown";

@@ -1,3 +1,8 @@
+/**
+ * Agents 页面 — Profile 管理（创建/删除/切换）。
+ * 每个 profile 是独立的 Hermes 环境，含独立的 config.yaml、.env、SOUL.md 等。
+ */
+
 import { useState, useEffect, useCallback } from "react";
 import { Plus, Trash, ChatBubble } from "../../assets/icons";
 import HermesLogo from "../../components/common/HermesLogo";

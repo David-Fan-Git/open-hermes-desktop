@@ -1,3 +1,8 @@
+/**
+ * useI18n — 国际化 Hook。
+ * 合并 I18nContext（locale + setLocale）和 react-i18next 的 useTranslation（t 函数）。
+ */
+
 import { useContext } from "react";
 import { useTranslation } from "react-i18next";
 import type { AppLocale } from "../../../shared/i18n";

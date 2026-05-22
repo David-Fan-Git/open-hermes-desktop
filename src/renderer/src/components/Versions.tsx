@@ -1,3 +1,7 @@
+/**
+ * Versions — 显示 Electron / Chromium / Node.js 版本号。
+ */
+
 import { useState } from "react";
 
 function Versions(): React.JSX.Element {

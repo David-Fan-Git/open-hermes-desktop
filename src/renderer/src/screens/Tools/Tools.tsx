@@ -1,3 +1,8 @@
+/**
+ * Tools 页面 — 工具集开关管理。14 个内置工具集的启用/禁用切换。
+ * 变更后自动重启网关使其生效（通过 IPC setToolsetEnabled）。
+ */
+
 import { useState, useEffect, useCallback } from "react";
 import { useI18n } from "../../components/useI18n";
 

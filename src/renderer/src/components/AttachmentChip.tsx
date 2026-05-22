@@ -1,3 +1,8 @@
+/**
+ * AttachmentChip — 附件标签组件（输入框底部显示已选附件）。
+ * 支持删除（onRemove）和预览（onPreview）回调。
+ */
+
 import { FileText, X } from "lucide-react";
 import type { Attachment } from "../../../shared/attachments";
 

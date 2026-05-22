@@ -1,3 +1,8 @@
+/**
+ * Sessions 页面 — 会话历史管理。支持搜索（FTS5 全文检索）、删除、恢复会话。
+ * 日期分组显示，通过本地 SQLite 缓存快速渲染。
+ */
+
 import { useEffect, useState, useRef, useCallback, memo } from "react";
 import { Plus, Search, X, ChatBubble } from "../../assets/icons";
 import { useI18n } from "../../components/useI18n";
