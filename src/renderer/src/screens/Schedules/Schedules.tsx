@@ -1,3 +1,8 @@
+/**
+ * Schedules 页面 — 定时任务管理（Cron Jobs）。
+ * 支持创建/编辑/暂停/恢复/触发定时任务，配置调度表达式和交付目标平台。
+ */
+
 import { useState, useEffect, useCallback } from "react";
 import {
   Plus,

@@ -1,3 +1,11 @@
+/**
+ * useLocalCommands — / 命令的客户端本地执行。
+ *
+ * 处理标记为 local=true 的斜杠命令（如 /new、/clear、/fast、/compact 等），
+ * 不发送到 agent 后端，仅在客户端侧执行 UI 操作。
+ * 使用 useRef 追踪最近的 usage 和 profile 值，避免闭包过期问题。
+ */
+
 import { useCallback, useEffect, useMemo, useRef } from "react";
 import { useI18n } from "../../../components/useI18n";
 import { SLASH_COMMANDS } from "../slashCommands";

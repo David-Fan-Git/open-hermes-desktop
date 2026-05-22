@@ -1,7 +1,21 @@
 /**
- * SSH-proxied implementations of all hermes operations.
- * Used when connection mode is "ssh" — every feature that normally reads/writes
- * local files is instead executed on the remote host via SSH.
+ * ============================================================================
+ * ssh-remote.ts — SSH 远程代理：所有 Hermes 操作的远程执行实现
+ * ============================================================================
+ *
+ * 当连接模式为 "ssh" 时使用此模块。所有原本读写本地文件的功能，
+ * 都改为通过 SSH exec 在远程主机上执行。
+ *
+ * 架构模式（委托/代理）：
+ * - 每个本地操作都有一个对应的 ssh* 函数（如 listSessions → sshListSessions）
+ * - 底层通过 sshExec() 发送远程命令，返回 stdout 字符串
+ * - 远程 Python/CLI 调用通过 sshPython() 包装，传递 JSON 作为 stdin 并解析 JSON 输出
+ * - 文件操作（读写 memory、soul、config 等）直接在远程文件系统上执行（cat/sed/python）
+ *
+ * SSH exec 参数设计：
+ * - BatchMode=yes: 禁止交互式认证，失败立即返回（不卡 UI）
+ * - StrictHostKeyChecking=accept-new: 首次连接自动接受，后续连接验证
+ * - ConnectTimeout=15: 15 秒连接超时
  */
 
 import { spawn } from "child_process";
@@ -20,7 +34,13 @@ import { t } from "../shared/i18n";
 import { getAppLocale } from "./locale";
 import { HIDDEN_SUBPROCESS_OPTIONS } from "./process-options";
 
-// ── SSH exec core ────────────────────────────────────────────────────────────
+// ═══════════════════════════════════════════════════════════════════════════
+// SSH exec 核心
+// - buildExecArgs: 构建 SSH 命令行参数
+// - sshExec:       在远程主机上执行任意命令并返回 stdout
+// - sshPython:     在远程主机上执行 Python CLI 命令（JSON stdin → JSON stdout）
+// - parseJsonFromSsh: 从混合了 SSH 警告的输出中提取 JSON
+// ═══════════════════════════════════════════════════════════════════════════
 
 function buildExecArgs(config: SshConfig): string[] {
   const keyPath = config.keyPath?.trim() || join(homedir(), ".ssh", "id_rsa");
@@ -156,7 +176,9 @@ async function sshWriteFile(
   );
 }
 
-// ── Skills ───────────────────────────────────────────────────────────────────
+// ═══════════════════════════════════════════════════════════════════════════
+// 技能管理（Skills）— 通过远程 CLI 执行 install/uninstall/list/search
+// ═══════════════════════════════════════════════════════════════════════════
 
 const REMOTE_PREFIX = "REMOTE:";
 
@@ -291,7 +313,9 @@ export async function sshListBundledSkills(
   return await sshSearchSkills(config, "");
 }
 
-// ── Memory ───────────────────────────────────────────────────────────────────
+// ═══════════════════════════════════════════════════════════════════════════
+// 内存管理（Memory）— 远程 MEMORY.md / USER.md 文件读写
+// ═══════════════════════════════════════════════════════════════════════════
 
 const ENTRY_DELIMITER = "\n§\n";
 const MEMORY_CHAR_LIMIT = 2200;
@@ -460,7 +484,9 @@ export async function sshWriteUserProfile(
   return { success: true };
 }
 
-// ── Soul ─────────────────────────────────────────────────────────────────────
+// ═══════════════════════════════════════════════════════════════════════════
+// 灵魂配置（Soul）— 远程 SOUL.md 读写
+// ═══════════════════════════════════════════════════════════════════════════
 
 const DEFAULT_SOUL = `You are Hermes, a helpful AI assistant. You are friendly, knowledgeable, and always eager to help.
 
@@ -503,7 +529,9 @@ export async function sshResetSoul(
   return DEFAULT_SOUL;
 }
 
-// ── Tools ────────────────────────────────────────────────────────────────────
+// ═══════════════════════════════════════════════════════════════════════════
+// 工具集管理（Tools）— 远程 config.yaml 中 toolsets 的读写 + 本地化
+// ═══════════════════════════════════════════════════════════════════════════
 
 const TOOLSET_DEFS = [
   {
@@ -704,7 +732,9 @@ export async function sshSetToolsetEnabled(
   }
 }
 
-// ── Env / Config (Providers) ─────────────────────────────────────────────────
+// ═══════════════════════════════════════════════════════════════════════════
+// 环境变量 / 配置读写（.env / config.yaml 远程操作）
+// ═══════════════════════════════════════════════════════════════════════════
 
 function remoteEnvPath(profile?: string): string {
   if (profile && profile !== "default")
@@ -1056,7 +1086,9 @@ export async function sshSetModelConfig(
   if (updated !== content) await sshWriteFile(config, configPath, updated);
 }
 
-// ── Sessions ─────────────────────────────────────────────────────────────────
+// ═══════════════════════════════════════════════════════════════════════════
+// 会话管理（Sessions）— 远程 SQLite 查询 + JSON 输出解析
+// ═══════════════════════════════════════════════════════════════════════════
 
 export async function sshListSessions(
   config: SshConfig,
@@ -1178,7 +1210,9 @@ conn.close()
   }
 }
 
-// ── Profiles ─────────────────────────────────────────────────────────────────
+// ═══════════════════════════════════════════════════════════════════════════
+// 配置文件管理（Profiles）— 远程 profile 目录的创建/列表/删除
+// ═══════════════════════════════════════════════════════════════════════════
 
 export interface SshProfileInfo {
   name: string;
@@ -1328,7 +1362,9 @@ export async function sshDeleteProfile(
   }
 }
 
-// ── Gateway ───────────────────────────────────────────────────────────────────
+// ═══════════════════════════════════════════════════════════════════════════
+// 网关管理（Gateway）— 远程 hermes gateway 进程的启动/停止/状态检查
+// ═══════════════════════════════════════════════════════════════════════════
 
 export async function sshGatewayStatus(config: SshConfig): Promise<boolean> {
   try {
@@ -1370,7 +1406,9 @@ export async function sshStopGateway(config: SshConfig): Promise<void> {
   }
 }
 
-// ── Remote API key (for chat auth through SSH tunnel) ─────────────────────────
+// ═══════════════════════════════════════════════════════════════════════════
+// 远程 API Key — 从远程 .env 读取（SSH 隧道聊天认证用）
+// ═══════════════════════════════════════════════════════════════════════════
 
 export async function sshReadRemoteApiKey(config: SshConfig): Promise<string> {
   try {
@@ -1381,7 +1419,9 @@ export async function sshReadRemoteApiKey(config: SshConfig): Promise<string> {
   }
 }
 
-// ── Versions ──────────────────────────────────────────────────────────────────
+// ═══════════════════════════════════════════════════════════════════════════
+// 版本 / 日志 / 模型 / 更新 / 转储 — 远程 CLI 调用
+// ═══════════════════════════════════════════════════════════════════════════
 
 export async function sshGetHermesVersion(
   config: SshConfig,

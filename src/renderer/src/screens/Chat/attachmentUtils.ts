@@ -1,3 +1,23 @@
+/**
+ * ============================================================================
+ * attachmentUtils.ts — 附件处理工具（前端侧）
+ * ============================================================================
+ *
+ * 职责：
+ * 1. processFiles：将用户选择的文件转换为 Attachment 对象（带校验）
+ * 2. filesFromClipboard：从剪贴板事件中提取文件（图片 + 文本文件）
+ *
+ * 附件类型判别逻辑：
+ * - 图片 MIME（png/jpeg/webp/gif）→ kind: "image" → 读为 base64 dataUrl
+ * - 文本 MIME（text/*）或白名单扩展名 → kind: "text-file" → 读为 UTF-8 字符串
+ * - 其他文件（PDF/docx 等）→ kind: "path-ref" → 保留原始路径由 agent 处理
+ *
+ * 校验规则（来自 shared/attachments.ts）：
+ * - 图片最大 20MB（MAX_IMAGE_BYTES）
+ * - 文本文件最大 256KB（MAX_TEXT_BYTES）
+ * - 每次消息最多 10 个附件（MAX_ATTACHMENTS_PER_MESSAGE）
+ */
+
 import {
   type Attachment,
   MAX_ATTACHMENTS_PER_MESSAGE,

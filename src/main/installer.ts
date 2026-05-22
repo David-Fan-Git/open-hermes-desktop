@@ -1,3 +1,24 @@
+/**
+ * ============================================================================
+ * installer.ts — Hermes Agent 安装器与工具链
+ * ============================================================================
+ *
+ * 职责：
+ * 1. 探测 HERMES_HOME 路径（跨平台：Windows/Linux/macOS/WSL）
+ * 2. 管理 Hermes Agent 的安装、验证、更新
+ * 3. 跨平台 CLI 调用封装（Python 子进程管理、PATH 增强）
+ * 4. 安装进度检测（通过正则匹配安装脚本输出的阶段标记）
+ * 5. 内存 Provider 发现、MCP 服务器发现、备份/导入、日志读取
+ *
+ * 核心设计决策：
+ * - HERMES_HOME 解析策略：env var → Windows %LOCALAPPDATA% 探测 → ~/.hermes 回退
+ *   这样设计是因为 Electron 从开始菜单启动时不继承 shell 环境变量（Windows 特有）
+ * - 验证分两级：checkInstallStatus（快速文件存在性检查）→ verifyInstall（深度 Python 执行验证）
+ *   快速路径避免冷启动时 1-10 秒的延迟
+ * - Windows 特殊处理：PS 脚本封装器（绕过 irm|iex 限制）、TLS 1.2 强制、BOM 处理
+ * - Linux sudo 凭证预热：在安装前请求 sudo 密码并缓存，防止 Playwright 子进程因无 TTY 卡死
+ */
+
 import { spawn, execFile, execFileSync } from "child_process";
 import {
   existsSync,
@@ -38,6 +59,20 @@ const IS_WINDOWS = process.platform === "win32";
 // inherit shell-set env vars, so relying on HERMES_HOME alone left
 // Windows users staring at an empty ~/.hermes while their real data
 // sat in %LOCALAPPDATA%\hermes.
+// ═══════════════════════════════════════════════════════════════════════════
+// HERMES_HOME 路径探测策略
+//
+// 优先级：
+// 1. HERMES_HOME 环境变量（install.ps1 在 Windows 上设置为用户级变量）
+// 2. Windows: 探测 %LOCALAPPDATA%\hermes 和 ~/.hermes，选择已有数据的
+// 3. 全新安装回退：Windows → %LOCALAPPDATA%\hermes，其他 → ~/.hermes
+//
+// 设计背景：Electron 从开始菜单启动时可能不继承 shell 环境变量，
+// 仅仅依赖 HERMES_HOME env var 会导致用户看到空的 ~/.hermes，
+// 而实际数据在 %LOCALAPPDATA%\hermes 中。
+// ═══════════════════════════════════════════════════════════════════════════
+
+/** 判断目录是否包含 Hermes 数据特征文件 */
 function looksLikeHermesHome(dir: string): boolean {
   if (!existsSync(dir)) return false;
   return (
@@ -66,6 +101,8 @@ function defaultHermesHome(): string {
   return localApp ?? homeDot;
 }
 
+// ═══ 关键路径常量 ═══
+// 所有路径都基于 HERMES_HOME 动态计算而非常量硬编码，以适应不同平台安装位置
 export const HERMES_HOME =
   process.env.HERMES_HOME?.trim() || defaultHermesHome();
 export const HERMES_REPO = join(HERMES_HOME, "hermes-agent");
@@ -80,6 +117,12 @@ export const HERMES_ENV_FILE = join(HERMES_HOME, ".env");
 export const HERMES_CONFIG_FILE = join(HERMES_HOME, "config.yaml");
 export const HERMES_AUTH_FILE = join(HERMES_HOME, "auth.json");
 
+/**
+ * 构建 hermes CLI 执行参数。
+ * Windows 使用 `python -m hermes_cli.main` 模式，其他平台使用直接脚本路径。
+ * 这样设计的原理：Windows 的 Python 入口点（Scripts\hermes.exe）依赖 venv 激活状态，
+ * 而我们通过绝对路径调用 python.exe 可以绕过这个问题。
+ */
 export function hermesCliArgs(args: string[] = []): string[] {
   if (process.platform === "win32") {
     return ["-m", "hermes_cli.main", ...args];
@@ -103,6 +146,16 @@ export interface InstallProgress {
   log: string;
 }
 
+/**
+ * 构建增强版 PATH 环境变量。
+ *
+ * 编程思路：
+ * Electron 应用从 Finder/开始菜单启动时不继承终端 shell 的 PATH，
+ * 因此需要手动追加常用工具路径（git, node, python venv, cargo 等）。
+ * Windows 上还会探测 NVM、AppData 下的 npm、Program Files 下的 Git 等位置。
+ *
+ * 这确保 spawn 的 Python/CLI 子进程能找到所需的系统工具。
+ */
 export function getEnhancedPath(): string {
   const home = homedir();
   const extra = (
@@ -153,7 +206,10 @@ export function getEnhancedPath(): string {
   return [...extra, process.env.PATH || ""].filter(Boolean).join(delimiter);
 }
 
-/** Resolve the active nvm node version's bin directory. */
+/**
+ * 解析当前 nvm 激活的 Node.js 版本的 bin 目录。
+ * 先尝试读取 default alias，失败时回退到选择已安装的最新版本。
+ */
 function resolveNvmBin(home: string): string[] {
   const nvmDir = process.env.NVM_DIR || join(home, ".nvm");
   const versionsDir = join(nvmDir, "versions", "node");
@@ -195,17 +251,17 @@ function activeAuthFile(profile: string): string {
     : join(HERMES_HOME, "profiles", profile, "auth.json");
 }
 
-// Canonical env-var name per known model provider. Keys here are values
-// the user might see in `model.provider` in config.yaml; values are the
-// env vars the gateway expects to read from .env. Names that don't
-// appear here either don't need a key (local providers, nous) or have
-// OAuth-style credentials (covered separately via hasHermesAuthCredential).
-//
-// Used by the install-gate check below. Previously that check
-// hard-coded only OPENROUTER_API_KEY / ANTHROPIC_API_KEY / OPENAI_API_KEY,
-// so any user configured for DeepSeek, Groq, Mistral, etc. saw the
-// "set AI provider" first-run screen even with a valid key in .env.
-// See issue #236.
+/**
+ * Provider → 环境变量名映射。
+ *
+ * 编程背景：
+ * 之前的 hasApiKey 检查只硬编码了 3 个 provider（OpenRouter / Anthropic / OpenAI），
+ * 导致配置了 DeepSeek、Groq、Mistral 等 provider 的用户即使有合法 Key 也会看到
+ * "请设置 AI Provider" 的画面（issue #236）。
+ *
+ * 此映射覆盖了所有已知的 mainline provider，确保安装网关检查能正确识别。
+ * 不在映射中的 provider（本地 provider、Nous Portal）不需要 API Key。
+ */
 const PROVIDER_ENV_KEYS: Record<string, string> = {
   openrouter: "OPENROUTER_API_KEY",
   anthropic: "ANTHROPIC_API_KEY",
@@ -300,10 +356,22 @@ function envHasUsableValue(
   return false;
 }
 
+/**
+ * 检查安装状态（快速路径——只做文件存在性检查）。
+ *
+ * 状态判定逻辑：
+ * 1. remote 模式 → 跳过本地检查，直接标记为已安装
+ * 2. 文件存在性 → installed = venv/python + hermes 脚本都存在
+ * 3. API Key 检查 →
+ *    a) 本地/custom provider 不需要 Key → 直接通过
+ *    b) OAuth provider（auth.json 有凭证）→ 直接通过
+ *    c) .env 中存在对应 provider 的 API Key → 通过
+ *    d) 未知 provider → 匹配任何 *_API_KEY 格式的变量（宽松模式）
+ */
 export function checkInstallStatus(): InstallStatus {
   const activeProfile = getActiveProfileNameSync();
 
-  // Remote mode: skip local checks entirely
+  // remote 模式：完全跳过本地检查
   const conn = getConnectionConfig();
   if (conn.mode === "remote" && conn.remoteUrl) {
     return {
@@ -357,8 +425,16 @@ export function checkInstallStatus(): InstallStatus {
   return { installed, configured, hasApiKey, verified, activeProfile };
 }
 
-// Lazy background verification: actually invoke Python to confirm the
-// install runs. Called from the renderer after the UI is already up.
+// ═══════════════════════════════════════════════════════════════════════════
+// 深度验证（install 状态的第二级检查）
+//
+// 编程思路：
+// checkInstallStatus 只做文件存在性检查（快速路径），
+// verifyInstall 实际执行 Python --version 来确认安装可以运行。
+// 两者分离是为了避免冷启动时 1~10s 的延迟——checkInstallStatus 先让 UI 渲染，
+// verifyInstall 在后台延迟调用。
+// 结果缓存 5 分钟（VERIFY_TTL_MS）避免重复调用。
+// ═══════════════════════════════════════════════════════════════════════════
 let _verifyCache: { ok: boolean; ts: number } | null = null;
 const VERIFY_TTL_MS = 5 * 60 * 1000;
 
@@ -391,7 +467,14 @@ export async function verifyInstall(): Promise<boolean> {
   });
 }
 
-// Cached version to avoid re-running the Python process
+/**
+ * Hermes 版本缓存 + 并发请求保护。
+ *
+ * 编程思路：
+ * _versionFetching 防止并发调用时启动多个 Python 子进程。
+ * 当第一个请求已在进行中时，后续请求通过轮询 setInterval 等待同一个结果。
+ * 缓存的版本号不会自动清除，需要调用 clearVersionCache() 手动刷新。
+ */
 let _cachedVersion: string | null = null;
 let _versionFetching = false;
 
@@ -615,8 +698,26 @@ function getShellProfile(home: string): string | null {
   return null;
 }
 
-// Parse install.sh / install.ps1 output to detect progress stages.
-// Patterns are tuned to match both bash and PowerShell installer phrasing.
+/**
+ * 安装进度检测器 — 通过正则匹配安装脚本输出来识别当前阶段。
+ *
+ * 编程思路：
+ * 安装脚本（install.sh/install.ps1）的输出不是结构化的 JSON，
+ * 而是人类可读的文本。通过匹配关键词来推断当前处于 7 个阶段中的哪一个。
+ * 正则模式同时匹配 bash 和 PowerShell 的措辞差异。
+ *
+ * 阶段定义（7 步）：
+ * 1. 检查前置依赖（git, uv, python, node, ripgrep, ffmpeg）
+ * 2. 设置包管理器（uv 安装/检测）
+ * 3. 设置 Python（安装/检测）
+ * 4. 下载 Hermes Agent（git clone/update）
+ * 5. 创建 Python 虚拟环境（uv venv）
+ * 6. 安装依赖（pip install）
+ * 7. 完成设置（验证 + 最终配置）
+ *
+ * 注意：step 7 的 pattern 特意只匹配安装脚本的最终行，避免在 Playwright 和
+ * TUI 依赖仍在安装时就将进度条固定在 100%（见 issue #104）。
+ */
 const STAGE_MARKERS: { pattern: RegExp; step: number; title: string }[] = [
   {
     pattern: /Checking (for )?(git|uv|python|node|ripgrep|ffmpeg)/i,
@@ -662,6 +763,16 @@ const STAGE_MARKERS: { pattern: RegExp; step: number; title: string }[] = [
   },
 ];
 
+/**
+ * 执行安装（Linux/macOS 路径）。
+ *
+ * 流程：
+ * 1. 通过 precacheSudoCredentials 预热 sudo 凭证缓存
+ * 2. 以 SUDO_ASKPASS 环境变量启动 askpass 桥接（为超时 sudo 提供 GUI 后备）
+ * 3. source shell profile → 执行安装脚本 → 监控输出 → 更新进度
+ *
+ * 容错：安装脚本非零退出码但 Python/脚本已存在 → 仍视为成功。
+ */
 export async function runInstall(
   onProgress: (progress: InstallProgress) => void,
   parentWindow?: BrowserWindow | null,
@@ -821,11 +932,22 @@ function resolvePowerShellExe(): string {
   return "powershell.exe";
 }
 
+/**
+ * 执行安装（Windows PowerShell 路径）。
+ *
+ * 设计挑战：
+ * - irm | iex 无法传递参数
+ * - 上游默认安装到 %LOCALAPPDATA%\hermes，桌面端需要 HERMES_HOME = ~\.hermes
+ * - Windows PowerShell 5.1 将无 BOM 文件解析为 ANSI 编码，导致非 ASCII 字符乱码
+ *
+ * 解决方案：
+ * 生成一个包装 .ps1 脚本到 %TEMP%，通过 -File 参数运行。
+ * 该包装脚本下载 install.ps1，修复 UTF-8 BOM，传递 HermesHome 和 InstallDir 参数。
+ * 使用 PowerShell 7 (pwsh) 优先，回退到 Windows PowerShell 5.1。
+ */
 async function runInstallWindows(emit: (t: string) => void): Promise<void> {
-  // We can't `irm | iex` and pass parameters, and we want to override the
-  // upstream defaults (which install to %LOCALAPPDATA%\hermes) so the
-  // desktop app's HERMES_HOME == ~\.hermes convention keeps working.
-  // Strategy: write a small wrapper .ps1 to %TEMP%, run it with -File.
+  // 策略：将小包装 .ps1 写入 %TEMP%，用 -File 执行它。
+  // 这让 irm 后的 iex 不适合的参数传递问题得以绕过。
   const home = homedir();
   const hermesHome = HERMES_HOME;
   const installDir = HERMES_REPO;

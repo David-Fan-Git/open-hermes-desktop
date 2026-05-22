@@ -1,3 +1,17 @@
+/**
+ * ============================================================================
+ * cronjobs.ts — 定时任务管理
+ * ============================================================================
+ *
+ * 职责：管理 ~/.hermes/cron/jobs.json 中的定时任务。
+ *
+ * 任务状态流转：active → paused/completed
+ * 交付方式：支持 15+ 种消息平台（Telegram, Discord, Slack 等）
+ * 执行方式：通过 hermes CLI 执行，SSH 模式下委托给远程
+ *
+ * 任务数据持久化为 JSON 文件格式。
+ */
+
 import { existsSync } from "fs";
 import { readFile } from "fs/promises";
 import { join } from "path";

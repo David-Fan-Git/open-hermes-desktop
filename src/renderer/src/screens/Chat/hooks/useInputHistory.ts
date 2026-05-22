@@ -1,3 +1,8 @@
+/**
+ * useInputHistory — 输入历史 Hook（↑↓ 箭头键导航）。
+ * 保留尚未发送的草稿文本（第一次按 ↑ 时保存），支持在历史记录中上下导航。
+ */
+
 import { useCallback, useRef, useState } from "react";
 
 interface UseInputHistoryArgs {

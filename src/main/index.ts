@@ -1,3 +1,25 @@
+/**
+ * ============================================================================
+ * src/main/index.ts — 主进程入口
+ * ============================================================================
+ *
+ * 这是整个 Electron 应用的 主进程 (Main Process) 入口文件。
+ *
+ * 职责：
+ * 1. 创建并管理 BrowserWindow（应用窗口）
+ * 2. 注册所有 IPC 处理器（渲染进程 ↔ 主进程通信）
+ * 3. 构建原生菜单栏
+ * 4. 管理自动更新（electron-updater）
+ * 5. 应用生命周期管理（启动/退出时的网关启停、SSH 隧道等）
+ *
+ * 架构要点：
+ * - 所有 IPC 处理器都在 setupIPC() 中注册（一个巨型函数，约 100+ 个通道）
+ * - 几乎所有处理器都根据连接模式 (local/remote/ssh) 分发到不同实现
+ * - 命名约定：IPC 通道名使用 kebab-case（如 "send-message", "check-install"）
+ * - 请求/响应模式：ipcMain.handle + ipcRenderer.invoke
+ * - 推送事件模式：event.sender.send + ipcRenderer.on（返回清理函数以取消订阅）
+ */
+
 import {
   app,
   shell,
@@ -14,6 +36,8 @@ import icon from "../../resources/icon.png?asset";
 import type { Attachment } from "../shared/attachments";
 import { stageAttachment, clearStagedAttachments } from "./attachment-staging";
 import { discoverProviderModels } from "./model-discovery";
+
+// ── 安装器相关（安装、验证、更新 Hermes Agent） ──
 import {
   checkInstallStatus,
   verifyInstall,
@@ -32,6 +56,7 @@ import {
   readLogs,
   InstallProgress,
 } from "./installer";
+// ── Hermes 网关/聊天核心（网关生命周期 + 聊天 API/CLI 路由 + SSE 流式传输） ──
 import {
   isRemoteMode,
   isRemoteOnlyMode,
@@ -45,6 +70,7 @@ import {
   ensureSshTunnelIfNeeded,
   setSshRemoteApiKey,
 } from "./hermes";
+// ── SSH 相关（隧道管理 + 远程文件/配置操作） ──
 import {
   startSshTunnel,
   stopSshTunnel,
@@ -69,6 +95,7 @@ import {
   Claw3dSetupProgress,
 } from "./claw3d";
 import { startOfficeStack } from "./office-start";
+// ── 配置管理（config.yaml / .env / auth.json / desktop.json 读写） ──
 import {
   readEnv,
   setEnvValue,
@@ -86,6 +113,7 @@ import {
   getPlatformEnabled,
   setPlatformEnabled,
 } from "./config";
+// ── 会话 / 配置文件 / 内存 / 灵魂 / 工具 / 技能 ──
 import {
   listSessions,
   getSessionMessages,
@@ -216,6 +244,10 @@ process.on("unhandledRejection", (reason) => {
 let mainWindow: BrowserWindow | null = null;
 let currentChatAbort: (() => void) | null = null;
 
+/**
+ * 安全地打开外部 URL。
+ * 仅允许 https/http/mailto 协议，防止任意协议注入（如 javascript: 或 file:）。
+ */
 function openExternalUrl(rawUrl: unknown): void {
   if (!isAllowedExternalUrl(rawUrl)) {
     console.warn("[SECURITY] Blocked unsafe external URL");
@@ -230,6 +262,12 @@ function openExternalUrl(rawUrl: unknown): void {
 function createWindow(): void {
   const rendererHtmlPath = join(__dirname, "../renderer/index.html");
 
+  // 创建主窗口，配置 Electron 安全最佳实践：
+  // - nodeIntegration: false     → 渲染进程无法直接访问 Node.js API
+  // - contextIsolation: true      → 预加载脚本在独立 JS 上下文中运行
+  // - sandbox: true               → 操作系统级沙箱隔离
+  // - webviewTag: true            → 允许使用 <webview> 标签（用于 3D 可视化等）
+  // - allowRunningInsecureContent: false → 禁止 HTTPS 页面加载 HTTP 资源
   mainWindow = new BrowserWindow({
     width: 1100,
     height: 850,
@@ -281,11 +319,13 @@ function createWindow(): void {
     },
   );
 
+  // 阻止 window.open() 弹窗，改为在外部浏览器中打开
   mainWindow.webContents.setWindowOpenHandler((details) => {
     openExternalUrl(details.url);
     return { action: "deny" };
   });
 
+  // 阻止页面导航到非白名单 URL（仅允许应用自身的 HTML 和 dev server URL）
   mainWindow.webContents.on("will-navigate", (event, url) => {
     if (
       isAllowedAppNavigationUrl(
@@ -301,6 +341,7 @@ function createWindow(): void {
     openExternalUrl(url);
   });
 
+  // webview 安全：仅允许白名单内的 URL 加载到 <webview> 中
   mainWindow.webContents.on(
     "will-attach-webview",
     (event, webPreferences, params) => {
@@ -321,8 +362,28 @@ function createWindow(): void {
   }
 }
 
+/**
+ * ============================================================================
+ * setupIPC() — 注册所有 IPC 处理器
+ * ============================================================================
+ *
+ * 这是应用的核心通信枢纽。所有渲染进程 → 主进程的调用都在这里注册。
+ *
+ * 架构模式：
+ * - 请求/响应：ipcMain.handle("channel", handler)  ←→  ipcRenderer.invoke("channel", args)
+ * - 推送事件：  event.sender.send("event", data)    ←→  ipcRenderer.on("event", handler)
+ *   （预加载层将 on* 方法封装为返回清理函数的订阅模式）
+ *
+ * 连接模式分支：
+ * - 几乎所有处理器都根据 getConnectionConfig().mode 分发：
+ *   "local"  → 调用本地函数（直接读写文件系统、操作本地网关）
+ *   "remote" → 调用远程 API（无本地网关）
+ *   "ssh"    → 调用 ssh-remote.ts 中的 SSH 版本（通过 SSH 执行远程命令）
+ */
 function setupIPC(): void {
-  // Installation
+  // ═══════════════════════════════════════════════════════════════════════
+  // 安装相关
+  // ═══════════════════════════════════════════════════════════════════════
   ipcMain.handle("check-install", () => {
     return checkInstallStatus();
   });
@@ -340,7 +401,9 @@ function setupIPC(): void {
     }
   });
 
-  // Hermes engine info
+  // ═══════════════════════════════════════════════════════════════════════
+  // Hermes 引擎信息（版本、健康检查、更新、OpenClaw 迁移）
+  // ═══════════════════════════════════════════════════════════════════════
   ipcMain.handle("get-hermes-version", async () => {
     const conn = getConnectionConfig();
     if (conn.mode === "ssh" && conn.ssh) return sshGetHermesVersion(conn.ssh);
@@ -397,7 +460,9 @@ function setupIPC(): void {
     }
   });
 
-  // Configuration (profile-aware)
+  // ═══════════════════════════════════════════════════════════════════════
+  // 配置管理（语言、.env、config.yaml、模型配置）—— 全部支持 profile 参数
+  // ═══════════════════════════════════════════════════════════════════════
   ipcMain.handle("get-locale", () => getAppLocale());
   ipcMain.handle("set-locale", (_event, locale: AppLocale) =>
     setAppLocale(locale),
@@ -512,7 +577,9 @@ function setupIPC(): void {
     },
   );
 
-  // Connection mode (local / remote / ssh)
+  // ═══════════════════════════════════════════════════════════════════════
+  // 连接模式配置（local / remote / ssh —— 三种模式的核心切换逻辑）
+  // ═══════════════════════════════════════════════════════════════════════
   ipcMain.handle("is-remote-mode", () => isRemoteMode());
   ipcMain.handle("is-remote-only-mode", () => isRemoteOnlyMode());
   ipcMain.handle("get-connection-config", () => getPublicConnectionConfig());
@@ -608,7 +675,10 @@ function setupIPC(): void {
     return true;
   });
 
-  // Chat — lazy-start gateway on first message
+  // ═══════════════════════════════════════════════════════════════════════
+  // 聊天 — 核心通信通道，首次消息时延迟启动网关（lazy-start）
+  // 支持 SSE 流式事件：chat-chunk, chat-done, chat-tool-progress, chat-usage, chat-error
+  // ═══════════════════════════════════════════════════════════════════════
   ipcMain.handle(
     "send-message",
     async (
@@ -715,7 +785,7 @@ function setupIPC(): void {
     }
   });
 
-  // Attachment staging — for pasted blobs that have no filesystem origin.
+  // 附件暂存 — 处理从剪贴板粘贴的二进制内容（无法直接获取文件系统路径）
   ipcMain.handle(
     "stage-attachment",
     (_event, sessionId: string, filename: string, base64Bytes: string) => {
@@ -740,7 +810,9 @@ function setupIPC(): void {
     },
   );
 
-  // Gateway
+  // ═══════════════════════════════════════════════════════════════════════
+  // 网关/平台开关/会话/配置文件/内存/灵魂/工具/技能
+  // ═══════════════════════════════════════════════════════════════════════
   ipcMain.handle("start-gateway", async () => {
     const conn = getConnectionConfig();
     if (conn.mode === "ssh" && conn.ssh) {
@@ -956,7 +1028,7 @@ function setupIPC(): void {
     },
   );
 
-  // Session cache (fast local cache with generated titles)
+  // 会话缓存 — 本地 SQLite 缓存，存储带自动生成标题的会话列表（快速渲染，无需每次查网关）
   ipcMain.handle(
     "list-cached-sessions",
     (_event, limit?: number, offset?: number) => {
@@ -986,10 +1058,8 @@ function setupIPC(): void {
     return searchSessions(query, limit);
   });
 
-  // Credential Pool — profile-aware. When `profile` is omitted, the
-  // credential pool helpers default to the currently active profile's
-  // auth.json (see config.ts:authFilePath), so the renderer can pass an
-  // explicit profile or rely on the active-profile fallback.
+  // 凭证池 — 支持 profile 参数。省略时默认使用当前活跃 profile 的 auth.json
+  // （详见 config.ts 中的 authFilePath），渲染进程可传递显式 profile 或依赖活跃 profile 回退。
   ipcMain.handle("get-credential-pool", (_event, profile?: string) =>
     getCredentialPool(profile),
   );
@@ -1240,7 +1310,9 @@ function setupIPC(): void {
     openExternalUrl(url);
   });
 
-  // Backup / Import
+  // ═══════════════════════════════════════════════════════════════════════
+  // 备份/导入/调试转储/MCP/内存发现/日志
+  // ═══════════════════════════════════════════════════════════════════════
   ipcMain.handle("run-hermes-backup", (_event, profile?: string) =>
     runHermesBackup(profile),
   );
@@ -1279,6 +1351,11 @@ function setupIPC(): void {
   });
 }
 
+/**
+ * 构建原生菜单栏。
+ * macOS 使用系统原生菜单（第一个菜单是应用名），Windows/Linux 使用窗口内菜单。
+ * 菜单事件通过 webContents.send 推送到渲染进程（如 "menu-new-chat", "menu-search-sessions"）。
+ */
 function buildMenu(): void {
   const isMac = process.platform === "darwin";
 
@@ -1383,8 +1460,13 @@ function buildMenu(): void {
   Menu.setApplicationMenu(menu);
 }
 
+/**
+ * 设置 auto-updater（基于 electron-updater）。
+ * 仅在打包后的生产环境中生效，开发模式下注册空处理器以避免 IPC 调用报错。
+ * 更新流程：检查更新 → 下载 → 通知渲染进程（update-available / download-progress / update-downloaded）
+ */
 function setupUpdater(): void {
-  // IPC handlers must always be registered to avoid invoke errors
+  // 必须始终注册 IPC 处理器，否则渲染进程调用时会抛出 "No handler registered" 错误
   ipcMain.handle("get-app-version", () => app.getVersion());
 
   if (!app.isPackaged) {
@@ -1454,14 +1536,22 @@ function setupUpdater(): void {
   }, 5000);
 }
 
+/**
+ * ============================================================================
+ * 应用生命周期：启动
+ * ============================================================================
+ * 启动顺序：构建菜单 → 注册 IPC → 创建窗口 → 配置自动更新 → 自启动 SSH（如已配置）
+ */
 app.whenReady().then(() => {
   app.name = "Hermes";
   electronApp.setAppUserModelId("com.nousresearch.hermes");
 
+  // 优化窗口快捷键（Windows）
   app.on("browser-window-created", (_, window) => {
     optimizer.watchWindowShortcuts(window);
   });
 
+  // 对所有 webview 内容应用安全加固
   app.on("web-contents-created", (_event, contents) => {
     if (contents.getType() === "webview") {
       hardenAttachedWebContents(contents);
@@ -1473,7 +1563,7 @@ app.whenReady().then(() => {
   createWindow();
   setupUpdater();
 
-  // Auto-start SSH tunnel if configured
+  // 如果配置了 SSH 连接模式，自动启动 SSH 隧道
   const conn = getConnectionConfig();
   if (conn.mode === "ssh" && conn.ssh.host) {
     (async () => {
@@ -1493,6 +1583,9 @@ app.whenReady().then(() => {
   });
 });
 
+/**
+ * 所有窗口关闭时：macOS 不退出（符合平台惯例），其他平台清理并退出。
+ */
 app.on("window-all-closed", () => {
   if (process.platform !== "darwin") {
     stopGateway();
@@ -1502,6 +1595,9 @@ app.on("window-all-closed", () => {
   }
 });
 
+/**
+ * 应用即将退出前：停止健康轮询、中断活跃聊天、停止网关/隧道/Claw3D 以释放资源。
+ */
 app.on("before-quit", () => {
   stopHealthPolling();
   if (currentChatAbort) {

@@ -1,3 +1,22 @@
+/**
+ * ============================================================================
+ * claw3d.ts — Hermes Office (Claw3D) 3D 可视化环境管理
+ * ============================================================================
+ *
+ * 职责：管理 Claw3D 的完整生命周期（git clone → npm install → 启动/停止服务）。
+ *
+ * 三层子进程架构：
+ * 1. Dev Server（Next.js 前端，端口文件 claw3d-port 记录）
+ * 2. Adapter（WebSocket 桥接，端口文件 claw3d-ws-url 记录）
+ * 3. NPM 依赖检查（每次启动前自动检测 npm/node 版本和缺失依赖）
+ *
+ * 跨平台处理：
+ * - Windows：优先使用 npm.cmd（兼容 spawn）、探测 cnpm
+ * - Linux/macOS：优先 Homebrew npm、回退系统 npm
+ *
+ * 端口/状态管理：通过端口文件（claw3d-port, claw3d-ws-url）实现无 IPC 的进程间状态共享。
+ */
+
 import { spawn, ChildProcess, spawnSync } from "child_process";
 import {
   existsSync,

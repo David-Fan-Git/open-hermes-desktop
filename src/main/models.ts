@@ -1,3 +1,18 @@
+/**
+ * ============================================================================
+ * models.ts — 用户保存的模型配置 CRUD
+ * ============================================================================
+ *
+ * 管理 ~/.hermes/models.json 文件中的用户自定义模型配置。
+ * 首次安装时从 default-models.ts 种子数据初始化。
+ *
+ * 模型配置包含：
+ * - provider（如 openrouter, anthropic, openai, custom）
+ * - model（模型 ID）
+ * - baseUrl（自定义端点 URL，仅 custom provider 使用）
+ * - apiMode（用于自定义 provider 的推理协议，如 anthropic_messages）
+ */
+
 import { existsSync, readFileSync } from "fs";
 import { join } from "path";
 import { randomUUID } from "crypto";
@@ -9,14 +24,15 @@ const MODELS_FILE = join(HERMES_HOME, "models.json");
 
 export interface SavedModel {
   id: string;
-  name: string;
-  provider: string;
-  model: string;
-  baseUrl: string;
-  apiMode?: string | null;
+  name: string;       // 用户界面显示名称
+  provider: string;   // provider 标识
+  model: string;      // 模型 ID
+  baseUrl: string;    // 自定义端点 URL（直连 provider 留空）
+  apiMode?: string | null; // 推理协议（如 "anthropic_messages"）
   createdAt: number;
 }
 
+/** 读取所有已保存的模型配置 */
 export function readModels(): SavedModel[] {
   try {
     if (!existsSync(MODELS_FILE)) return [];

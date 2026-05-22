@@ -1,3 +1,21 @@
+/**
+ * ============================================================================
+ * askpass.ts — GUI sudo 密码桥接
+ * ============================================================================
+ *
+ * 职责：将 sudo 的密码提示桥接到 Electron 的 GUI 对话框。
+ *
+ * 工作原理：
+ * 1. 创建临时目录，写入两个脚本：
+ *    - askpass.sh: sudo -A 调用的密码提供脚本（通过 Unix Socket 从 GUI 获取密码）
+ *    - sudo shim: 一个 PATH 垫片，强制真正的 sudo 使用 -A 标志 + 配置的 askpass 程序
+ * 2. 创建 Unix Socket 服务器 → 监听 GUI 对话框返回的密码
+ * 3. 设置 SUDO_ASKPASS 环境变量 → spawn 的子进程自动使用此桥接
+ *
+ * 这是 Linux 安装流程的关键组件：安装脚本可能需要 sudo 权限安装系统依赖，
+ * 但子进程没有 TTY 来读取密码，需要通过此桥接安全地获取用户输入。
+ */
+
 import { BrowserWindow, ipcMain, type IpcMainEvent } from "electron";
 import { mkdtempSync, writeFileSync, chmodSync, rmSync } from "fs";
 import { tmpdir } from "os";

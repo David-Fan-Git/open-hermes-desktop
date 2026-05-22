@@ -1,3 +1,8 @@
+/**
+ * Install 页面 — Hermes Agent 安装/更新进度页面。
+ * 通过 IPC install-progress 事件实时展示安装脚本的 7 阶段进度和日志输出。
+ */
+
 import { useEffect, useState, useRef } from "react";
 import { ArrowRight, Copy, Send } from "../../assets/icons";
 

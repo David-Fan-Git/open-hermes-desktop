@@ -1,3 +1,8 @@
+/**
+ * useModelConfig — 模型配置 Hook。
+ * 从主进程获取当前 provider/model/baseUrl，管理已保存的模型列表（按 provider 分组）。
+ */
+
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { PROVIDERS } from "../../../constants";
 import { useI18n } from "../../../components/useI18n";

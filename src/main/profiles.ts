@@ -1,3 +1,17 @@
+/**
+ * ============================================================================
+ * profiles.ts — Profile 管理（CRUD + 网关状态）
+ * ============================================================================
+ *
+ * 每个 profile 是 ~/.hermes/profiles/<name>/ 下的独立 Hermes 环境，
+ * 包含独立的 config.yaml、.env、memory.md、SOUL.md 等。
+ *
+ * 操作：list → create → delete → setActive
+ * - create 支持克隆（clone=true 时复制源 profile 的 .env 和 config.yaml）
+ * - 每个 profile 可以有自己的网关进程（通过 PID 文件追踪）
+ * - 网关状态检查使用 pidIsAliveAs 确认 PID 是否属于 Python 进程
+ */
+
 import { execFileSync } from "child_process";
 import { join } from "path";
 import { homedir } from "os";

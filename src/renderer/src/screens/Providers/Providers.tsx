@@ -1,3 +1,8 @@
+/**
+ * Providers 页面 — Provider 配置（API Key + Model + 凭证池）。
+ * 支持每个 provider 的 env var 自动保存（防抖延迟），凭证池（OAuth Key 轮换）管理。
+ */
+
 import { useState, useEffect, useRef, useCallback } from "react";
 import { SETTINGS_SECTIONS, PROVIDERS } from "../../constants";
 import { useI18n } from "../../components/useI18n";

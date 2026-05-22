@@ -1,3 +1,7 @@
+/**
+ * ModelPicker — 模型选择下拉菜单：按 provider 分组显示已保存的模型列表。
+ */
+
 import { memo, useEffect, useRef, useState } from "react";
 import { ChevronDown } from "lucide-react";
 import { useI18n } from "../../components/useI18n";

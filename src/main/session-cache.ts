@@ -1,3 +1,19 @@
+/**
+ * ============================================================================
+ * session-cache.ts — 会话本地缓存（快速渲染 + 自动标题生成）
+ * ============================================================================
+ *
+ * 职责：
+ * 1. 缓存会话列表到 desktop/sessions.json（避免每次渲染时查询 SQLite）
+ * 2. 自动生成会话标题（从第一条用户消息提取，类似 ChatGPT/Claude 的自动命名）
+ * 3. 与 main sessions.ts 同步（sync → 从 SQLite 拉取最新数据）
+ *
+ * 缓存策略：
+ * - 会话数据存入 desktop/sessions.json（JSON 格式，读取速度快于 SQLite）
+ * - lastSync 时间戳记录最后一次同步时间
+ * - 标题生成逻辑：取第一条用户消息的前 60 个字符（去除 Markdown 和空白）
+ */
+
 import { existsSync, readFileSync } from "fs";
 import { join } from "path";
 import { HERMES_HOME } from "./installer";

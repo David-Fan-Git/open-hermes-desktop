@@ -1,3 +1,12 @@
+/**
+ * Welcome 页面 — 首次启动引导页。
+ *
+ * 支持三种连接模式的入口：
+ * - local：检测安装状态 × 运行安装
+ * - remote：输入远程 URL × 测试连接
+ * - ssh：SSH 配置 × 测试隧道
+ */
+
 import { useState } from "react";
 import HermesLogo from "../../components/common/HermesLogo";
 import {

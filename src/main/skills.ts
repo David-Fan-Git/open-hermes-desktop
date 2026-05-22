@@ -1,3 +1,19 @@
+/**
+ * ============================================================================
+ * skills.ts — 技能管理（安装/卸载/列表/搜索）
+ * ============================================================================
+ *
+ * 技能是扩展 agent 能力的可安装模块。每个技能是一个包含 SKILL.md 文件的目录。
+ *
+ * 技能来源：
+ * - bundled（内置）：随 Hermes Agent 仓库发布，位于 skills/ 目录
+ * - installed（已安装）：用户通过 hermes CLI 主动安装的第三方技能
+ *
+ * SKILL.md 格式：
+ * 使用 YAML frontmatter（--- 标记）定义元数据（name, description, category），
+ * 后续为 Markdown 格式的技能说明和使用指南。
+ */
+
 import { execFileSync } from "child_process";
 import { existsSync, readdirSync, readFileSync, statSync } from "fs";
 import { join } from "path";

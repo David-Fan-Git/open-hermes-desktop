@@ -1,3 +1,8 @@
+/**
+ * types.ts — Chat 模块的类型定义（聊天消息、模型分组、用量统计）。
+ * 同时 re-export shared/attachments 中的 Attachment 和 AttachmentKind 类型。
+ */
+
 export type {
   Attachment,
   AttachmentKind,

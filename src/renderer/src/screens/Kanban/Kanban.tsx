@@ -1,3 +1,9 @@
+/**
+ * Kanban 页面 — 看板任务管理。
+ * 按状态列展示任务（backlog → todo → in-progress → review → done），
+ * 支持创建/分配/完成/归档/评论任务，实时状态轮询。
+ */
+
 import { useState, useEffect, useCallback, useMemo } from "react";
 import {
   Plus,

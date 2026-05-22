@@ -1,3 +1,11 @@
+/**
+ * I18nProvider — 国际化 Context Provider。
+ *
+ * 将 sharedI18n 实例桥接到 React 的 I18nextProvider，
+ * 同时通过自定义 I18nContext 暴露 { locale, setLocale } 给 useI18n() hook。
+ * 语言选择持久化到 localStorage，并与主进程同步（通过 IPC set-locale）。
+ */
+
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { I18nextProvider, initReactI18next } from "react-i18next";
 import {

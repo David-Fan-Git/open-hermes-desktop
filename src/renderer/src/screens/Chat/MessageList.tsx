@@ -1,3 +1,7 @@
+/**
+ * MessageList — 消息列表滚动容器。使用 useChatScroll hook 管理自动滚动行为。
+ */
+
 import { memo, useMemo } from "react";
 import { HermesAvatar, MessageRow } from "./MessageRow";
 import type { ChatMessage } from "./types";

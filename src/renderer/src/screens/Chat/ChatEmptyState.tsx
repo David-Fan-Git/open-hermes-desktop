@@ -1,3 +1,7 @@
+/**
+ * ChatEmptyState — 新建会话时的空状态占位：显示品牌图标和建议提示。
+ */
+
 import { memo } from "react";
 import { Search, Clock, Mail, Code, ChartLine, Bell } from "lucide-react";
 import icon from "../../assets/icon.png";

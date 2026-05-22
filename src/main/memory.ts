@@ -1,10 +1,25 @@
+/**
+ * ============================================================================
+ * memory.ts — 内存管理（MEMORY.md / USER.md 读写 + SQLite 统计）
+ * ============================================================================
+ *
+ * 内存文件存储 agent 的长期记忆（用户信息、偏好、上下文）。
+ * 每个 profile 拥有独立的 MEMORY.md（系统级记忆）和 USER.md（用户档案）。
+ *
+ * 条目分隔格式：使用 "\n§\n" 作为记忆条目的分隔符（§ 符号避免与正常文本冲突）
+ * 字符限制：MEMORY_CHAR_LIMIT=2200, USER_CHAR_LIMIT=1375（防止记忆文件无限增长）
+ */
+
 import { existsSync, readFileSync, statSync } from "fs";
 import { join } from "path";
 import Database from "better-sqlite3";
 import { profileHome, safeWriteFile } from "./utils";
 
+/** 记忆条目分隔符：使用 §（分节符号），几乎不会与正常文本冲突 */
 const ENTRY_DELIMITER = "\n§\n";
+/** 内存文件字符上限（约 2200 字符 ≈ 500 个中文字） */
 const MEMORY_CHAR_LIMIT = 2200;
+/** 用户档案字符上限 */
 const USER_CHAR_LIMIT = 1375;
 
 export interface MemoryEntry {

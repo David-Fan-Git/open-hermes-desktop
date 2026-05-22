@@ -1,3 +1,23 @@
+/**
+ * ============================================================================
+ * ChatInput.tsx — 聊天输入组件（最复杂的渲染进程组件）
+ * ============================================================================
+ *
+ * 职责：
+ * 1. 文本输入 + 自动缩放（contentEditable div，非 textarea）
+ * 2. IME 输入法兼容（中文/日文/韩文组合输入期间阻止误发送）
+ * 3. 附件处理：拖拽 → processFiles → 图片预览/文本内联/路径引用
+ * 4. 剪贴板粘贴：filesFromClipboard → 暂存 base64 到磁盘（无文件系统路径）
+ * 5. / 命令自动补全（斜杠菜单下拉）
+ * 6. 输入历史（↑↓ 箭头键）
+ * 7. 通过 forwardRef + useImperativeHandle 暴露 setText/clear/focus/addFiles
+ *
+ * 设计要点：
+ * - 使用 contentEditable 而非 textarea 以支持更丰富的输入体验
+ * - IME 组合状态通过 keyboard.ts 中的 compositionstart/end 事件追踪
+ * - 文件选择器/拖拽保留原始路径，剪贴板粘贴走 IPC 暂存流程
+ */
+
 import {
   useState,
   useRef,

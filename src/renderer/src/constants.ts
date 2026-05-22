@@ -1,4 +1,19 @@
-// ── Shared Types ────────────────────────────────────────
+/**
+ * ============================================================================
+ * constants.ts — 渲染进程配置常量（应用的"字典"）
+ * ============================================================================
+ *
+ * 包含：
+ * - PROVIDERS: 170+ provider 列表（OpenRouter, Anthropic, OpenAI, 本地端点等）
+ * - SETTINGS_SECTIONS: 设置页面的表单字段定义（~70 个 env var 配置项）
+ * - 网关平台列表：16 个消息平台（Telegram, Discord, Slack 等）
+ * - 主题选项、导航配置、安装命令等
+ *
+ * ⚠️ 约 860 行，是渲染进程最大的文件之一。修改 Provider 列表时需要保持
+ *    value 字段与 hermes-agent 后端（hermes_cli/auth.py）的 PROVIDER_REGISTRY 一致。
+ */
+
+// ── 通用类型定义 ──
 
 export interface FieldDef {
   key: string;

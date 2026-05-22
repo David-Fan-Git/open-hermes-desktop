@@ -1,10 +1,17 @@
+/**
+ * AgentMarkdown — Agent 消息的 Markdown 渲染组件。
+ *
+ * 延迟加载 react-syntax-highlighter（仅首次遇到代码块时才导入），
+ * 支持 GFM 表格/任务列表、代码高亮 + 复制按钮、diff 视图等。
+ */
+
 import { useState, useEffect, memo } from "react";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { Copy } from "lucide-react";
 import { useI18n } from "./useI18n";
 
-// Lazy-load the heavy syntax highlighter — only imported when a code block renders
+// 延迟加载重的语法高亮库 — 仅在首次渲染代码块时才导入
 let _highlighterMod: typeof import("react-syntax-highlighter") | null = null;
 let _oneDark: Record<string, React.CSSProperties> | null = null;
 let _loadingPromise: Promise<void> | null = null;

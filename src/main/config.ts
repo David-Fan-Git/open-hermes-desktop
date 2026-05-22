@@ -1,3 +1,22 @@
+/**
+ * ============================================================================
+ * src/main/config.ts — 配置管理（文件系统读写）
+ * ============================================================================
+ *
+ * 管理四类配置文件的读写：
+ * 1. desktop.json — 桌面端状态（连接模式、远程 URL、SSH 配置）
+ * 2. config.yaml  — 对应 profile 的 YAML 配置（使用缩进感知的路径解析读写）
+ * 3. .env          — 对应 profile 的环境变量（API Keys）
+ * 4. auth.json     — OAuth 凭证池
+ *
+ * 缓存策略：
+ * - getConnectionConfig() 的结果缓存 5 秒（性能优化，避免重复读磁盘）
+ * - 写入操作会清除缓存
+ *
+ * 注意：getConnectionConfig() 使用了延迟 getter 以避免与 installer.ts 的循环依赖
+ * （HERMES_HOME 在此模块首次加载时可能尚未赋值）。
+ */
+
 import { readFileSync, writeFileSync, existsSync, mkdirSync } from "fs";
 import { join } from "path";
 import { HERMES_HOME, expectedEnvKeyForModel } from "./installer";
@@ -10,7 +29,9 @@ import {
 } from "./utils";
 import { getYamlPath } from "./yaml-path";
 
-// ── Connection Config (local / remote / ssh) ─────────────
+// ═══════════════════════════════════════════════════════════════════════════
+// 连接配置（local / remote / ssh）
+// ═══════════════════════════════════════════════════════════════════════════
 
 export interface SshConnectionConfig {
   host: string;

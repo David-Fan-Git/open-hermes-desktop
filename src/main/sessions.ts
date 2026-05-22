@@ -1,3 +1,22 @@
+/**
+ * ============================================================================
+ * sessions.ts — 会话管理（SQLite + FTS5 全文搜索）
+ * ============================================================================
+ *
+ * 使用 better-sqlite3 直接访问 Hermes Agent 的 state.db 数据库。
+ *
+ * 核心功能：列出会话、获取会话消息、搜索会话、删除会话
+ *
+ * 数据库 schema（由 Hermes Agent Python 端管理）：
+ * - sessions 表：会话元数据（id, source, started_at, ended_at, model 等）
+ * - messages 表：消息内容（role, content, timestamp, attachments）
+ * - messages_fts 表：FTS5 全文搜索索引
+ *
+ * content 解码：
+ * messages.content 可能包含 JSON 编码的多模态内容，以 \x00json: 为前缀标记。
+ * decodeContent() 负责将其解包为纯文本或提取 JSON 中的 text 字段。
+ */
+
 import Database from "better-sqlite3";
 import { join } from "path";
 import { existsSync } from "fs";
@@ -8,9 +27,10 @@ import { removeSessionFromCache } from "./session-cache";
 
 const DB_PATH = join(HERMES_HOME, "state.db");
 
-// Sentinel prefix used by hermes-agent's hermes_state.py to mark
-// JSON-encoded multimodal content in the messages.content column.
-// See agent source: hermes_state._CONTENT_JSON_PREFIX = "\x00json:".
+/**
+ * 哨兵前缀：hermes-agent 使用此标记表示 messages.content 列为 JSON 编码的多模态内容。
+ * 见 agent 源码：hermes_state._CONTENT_JSON_PREFIX = "\x00json:"
+ */
 const CONTENT_JSON_PREFIX = "\x00json:";
 
 export interface SessionSummary {

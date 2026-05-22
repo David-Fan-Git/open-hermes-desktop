@@ -1,3 +1,8 @@
+/**
+ * ErrorBoundary — React 错误边界。
+ * 捕获子组件树中未处理的渲染异常，显示错误信息而不是白屏。
+ */
+
 import { Component } from "react";
 import type { ErrorInfo, ReactNode } from "react";
 import i18n from "i18next";

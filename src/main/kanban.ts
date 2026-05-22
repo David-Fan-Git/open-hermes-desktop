@@ -1,3 +1,15 @@
+/**
+ * ============================================================================
+ * kanban.ts — 看板任务管理（通过 CLI 执行 DSL 命令）
+ * ============================================================================
+ *
+ * 看板系统允许 agent 创建、分配、完成和归档任务。
+ * 底层通过执行 hermes CLI 的 kanban DSL 命令来实现（view/create/move/resolve/archive）。
+ *
+ * 连接模式：SSH 模式下委托给 ssh-remote.ts，本地模式直接执行 CLI。
+ * 支持多看板（多 workspace）、多租户（multi-tenant）的任务管理模型。
+ */
+
 import { execFile, ExecFileOptions } from "child_process";
 import { join } from "path";
 import {

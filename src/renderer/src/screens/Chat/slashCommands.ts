@@ -1,13 +1,29 @@
+/**
+ * ============================================================================
+ * slashCommands.ts — 斜杠命令定义
+ * ============================================================================
+ *
+ * 定义所有 / 命令的元数据。命令分为两类：
+ * - local=true：客户端本地处理（如 /new, /clear），不发送到 agent
+ * - local=false 或未定义：发送到 agent 后端处理（如 /web, /image, /browse）
+ *
+ * 类别：
+ * - chat：会话控制（新建、清空、快速模式）
+ * - agent：agent 行为（/web, /image, /browse, /code, /memory 等）
+ * - tools：工具管理（/tools, /skills, /model）
+ * - info：信息查询（/usage, /help, /version, /status, /debug）
+ */
+
 export interface SlashCommand {
   name: string;
   description: string;
   category: "chat" | "agent" | "tools" | "info";
-  /** If true, the command is handled locally instead of sent to the backend */
+  /** 为 true 时命令由客户端本地处理，不发送到后端 */
   local?: boolean;
 }
 
 export const SLASH_COMMANDS: SlashCommand[] = [
-  // Chat control
+  // ═══ 会话控制 ═══
   {
     name: "/new",
     description: "Start a new chat",

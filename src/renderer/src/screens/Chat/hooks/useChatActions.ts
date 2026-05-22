@@ -1,3 +1,23 @@
+/**
+ * ============================================================================
+ * useChatActions.ts — 聊天核心操作 Hook
+ * ============================================================================
+ *
+ * 职责：封装消息发送、中断、快捷提问的完整流程。
+ *
+ * handleSend 流程：
+ * 1. 检查是否在加载中 / 是否有 / 本地命令
+ * 2. 调用 window.hermesAPI.sendMessage 发送消息
+ * 3. 通过 ref 访问最新的 messages/isLoading 状态（避免闭包过期）
+ * 4. 处理 SSE 流式响应（chat-done 事件更新会话 ID）
+ *
+ * handleAbort → window.hermesAPI.abortChat() 中断活跃的流式请求
+ * handleQuickAsk → 发送后不触发 session 创建回调
+ *
+ * 编程要点：使用 refs 而非 state 来追踪 messages 和 isLoading 的最新值，
+ * 因为 IPC 回调中 state 值可能因为闭包而过期。
+ */
+
 import { useCallback, useEffect, useRef } from "react";
 import type { ChatInputHandle } from "../ChatInput";
 import type { Attachment, ChatMessage } from "../types";

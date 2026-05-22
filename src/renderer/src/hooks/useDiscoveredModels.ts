@@ -1,3 +1,10 @@
+/**
+ * useDiscoveredModels — Provider 模型自动发现 Hook。
+ *
+ * 防抖查询 Provider 的 /models 端点，支持缓存和 API Key 变更时的自动重新查询。
+ * 状态流转：idle → loading → ok / no-key / unsupported / unknown-host / error
+ */
+
 import { useEffect, useRef, useState } from "react";
 
 export type DiscoveryStatus =

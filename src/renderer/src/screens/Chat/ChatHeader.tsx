@@ -1,3 +1,7 @@
+/**
+ * ChatHeader — 聊天顶部栏：显示会话 ID、Token 用量、快捷模式状态、操作按钮。
+ */
+
 import { memo } from "react";
 import { Trash2 as Trash, Plus, Zap } from "lucide-react";
 import { useI18n } from "../../components/useI18n";

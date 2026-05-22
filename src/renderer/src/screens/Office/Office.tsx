@@ -1,7 +1,15 @@
+/**
+ * Office 页面 — Hermes Office (Claw3D) 管理面板。
+ *
+ * 状态机：checking → not-installed → installing → ready / error
+ * 支持安装、启动/停止 dev server 和 adapter、查看日志、配置端口。
+ */
+
 import { useState, useEffect, useRef, useCallback } from "react";
 import { Refresh, ExternalLink, Settings } from "../../assets/icons";
 import { useI18n } from "../../components/useI18n";
 
+/** Claw3D 的状态机：检查中 → 未安装 → 安装中 → 就绪 / 错误 */
 type OfficeState =
   | "checking"
   | "not-installed"

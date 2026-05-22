@@ -1,3 +1,8 @@
+/**
+ * useFastMode — /fast 快捷模式 Hook。
+ * 管理 "fast" 模型 tier 的切换状态，持久化到 config.yaml 的 model 配置中。
+ */
+
 import { useCallback, useEffect, useState } from "react";
 
 interface UseFastModeResult {

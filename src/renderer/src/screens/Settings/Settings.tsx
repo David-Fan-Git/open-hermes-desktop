@@ -1,3 +1,11 @@
+/**
+ * Settings 页面 — 应用设置（最大页面，1108 行）。
+ *
+ * 包含 10+ 子面板：
+ * 连接模式、API Keys、主题、语言、代理、OpenClaw 检测、
+ * 导出/导入、日志查看、网关状态、自动更新、关于
+ */
+
 import { useState, useEffect, useRef, useCallback } from "react";
 import { useTheme } from "../../components/ThemeProvider";
 import { THEME_OPTIONS } from "../../constants";

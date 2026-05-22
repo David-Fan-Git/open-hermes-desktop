@@ -1,3 +1,8 @@
+/**
+ * Gateway 页面 — 网关状态监控与消息平台集成配置。
+ * 支持 16 个消息平台（Telegram, Discord, Slack 等）的开关状态管理和 env var 配置。
+ */
+
 import { useState, useEffect, useCallback, useRef } from "react";
 import { GATEWAY_SECTIONS, GATEWAY_PLATFORMS } from "../../constants";
 import { useI18n } from "../../components/useI18n";

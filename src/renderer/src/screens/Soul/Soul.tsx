@@ -1,3 +1,8 @@
+/**
+ * Soul 页面 — Agent 人格文件（SOUL.md）编辑器。
+ * 支持编辑、保存和重置为默认人格。每个 profile 独立存储。
+ */
+
 import { useState, useEffect, useRef, useCallback } from "react";
 import { Refresh } from "../../assets/icons";
 import { useI18n } from "../../components/useI18n";

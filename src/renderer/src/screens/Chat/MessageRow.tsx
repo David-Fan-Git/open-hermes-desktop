@@ -1,3 +1,9 @@
+/**
+ * MessageRow — 单条消息渲染（用户/Agent 气泡）。
+ * 用 React.memo 优化：仅在 content/attachments/role 变化时重新渲染。
+ * APPROVAL_RE 用于检测消息是否包含需要用户批准的 "危险操作警告"。
+ */
+
 import { memo, useState } from "react";
 import icon from "../../assets/icon.png";
 import { AgentMarkdown } from "../../components/AgentMarkdown";

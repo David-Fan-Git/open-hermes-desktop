@@ -1,15 +1,21 @@
 /**
- * Provider model discovery.
+ * ============================================================================
+ * model-discovery.ts — Provider 模型自动发现
+ * ============================================================================
  *
- * Hits the provider's OpenAI-compatible `/models` endpoint and returns the
- * list of model ids it advertises.  Used to power autocomplete in the
- * Providers UI Model field and the Models page Add/Edit dialog so users
- * don't have to type the exact id from memory.
+ * 职责：访问 Provider 的 OpenAI 兼容 /models 端点，获取可用模型列表。
  *
- * Upstream `hermes-agent` has an equivalent helper at
- * ``hermes_cli/models.py::fetch_api_models`` used by the TUI's /model
- * picker; this mirrors that flow on the desktop side without going
- * through the Python CLI.
+ * 用途：
+ * - Providers 页面中 Model 字段的自动补全
+ * - Models 页面的添加/编辑对话框中下拉选择模型
+ *
+ * 与上游的关系：
+ * 桌面端独立实现此功能（直接 HTTP 请求），不经过 Python CLI。
+ * 上游 hermes-agent 在 TUI 的 /model 选择器中有等效实现（hermes_cli/models.py::fetch_api_models）。
+ *
+ * 缓存策略：
+ * 结果缓存到内存中，通过 API Key 变化和 TTL 控制过期。
+ * 非可发现 provider（如 anthropic、ollama、自定义端点）直接返回空结果。
  */
 import http from "http";
 import https from "https";

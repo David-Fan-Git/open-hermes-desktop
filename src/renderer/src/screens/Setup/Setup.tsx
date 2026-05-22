@@ -1,3 +1,8 @@
+/**
+ * Setup 页面 — 安装后首次配置向导（Provider 选择 + API Key 输入）。
+ * 提供 OpenRouter / Anthropic / OpenAI / Local LLM 等快速启动选项。
+ */
+
 import { useState } from "react";
 import { ArrowRight, ExternalLink } from "../../assets/icons";
 import { PROVIDERS, LOCAL_PRESETS } from "../../constants";

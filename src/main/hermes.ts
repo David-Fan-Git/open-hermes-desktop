@@ -1,3 +1,23 @@
+/**
+ * ============================================================================
+ * src/main/hermes.ts — Hermes 网关与聊天核心
+ * ============================================================================
+ *
+ * 职责：
+ * 1. 网关生命周期管理（启动/停止/健康检查/重启本地 Python Gateway 进程）
+ * 2. 聊天消息路由（HTTP API 流式传输 / CLI 回退）
+ * 3. SSE（Server-Sent Events）流解析 → 推送给渲染进程
+ * 4. 三种连接模式（local/remote/ssh）的 API URL 解析和认证头构建
+ *
+ * 聊天发送策略：
+ * - remote/SSH 模式 → 始终使用 HTTP API（sendMessageViaApi）
+ * - local 模式 → 优先 HTTP API，若不可用则回退到 CLI（sendMessageViaCli）
+ *
+ * 缓存策略：
+ * - API 可用性结果会被缓存（apiServerAvailable），健康轮询会定期刷新
+ * - SSH 远程 API Key 在隧道启动时缓存
+ */
+
 import { ChildProcess, spawn } from "child_process";
 import { existsSync, readFileSync, appendFileSync, unlinkSync } from "fs";
 import { join } from "path";
@@ -28,18 +48,13 @@ import { readModels } from "./models";
 import { HIDDEN_SUBPROCESS_OPTIONS } from "./process-options";
 import { type Attachment, escapeXmlAttr } from "../shared/attachments";
 
+/** 本地网关 API 默认地址 */
 const LOCAL_API_URL = "http://127.0.0.1:8642";
 
 /**
- * Normalise a remote-mode URL the user typed into the connection
- * settings.  Strips trailing slashes and, importantly, a trailing
- * `/v1` segment — callers append `/v1/<path>` themselves, so leaving
- * the user's `/v1` would produce `http://host/v1/v1/chat/completions`
- * → 404.  Reported as #266 (multiple users entered the URL "with
- * /v1" because the gateway's curl examples show that form).
- *
- * Also tolerates trailing whitespace and the rare `/v1/` (slash-suffixed)
- * form.  Returns the cleaned string.
+ * 规范化用户输入的远程 URL。
+ * 去除尾部斜杠和 `/v1` 段（调用者自行追加 `/v1/<path>`），
+ * 防止 `http://host/v1/v1/chat/completions` 这种双 /v1 的 404 错误。
  */
 export function normaliseRemoteUrl(raw: string): string {
   let url = (raw || "").trim();
@@ -50,6 +65,12 @@ export function normaliseRemoteUrl(raw: string): string {
   return url;
 }
 
+/**
+ * 根据连接模式解析 API URL：
+ * - SSH → 通过 SSH 隧道本地端口的 URL
+ * - remote → 用户配置的远程 URL
+ * - local → 本地 127.0.0.1:8642
+ */
 export function getApiUrl(): string {
   const conn = getConnectionConfig();
   if (conn.mode === "ssh") {
@@ -63,17 +84,18 @@ export function getApiUrl(): string {
   return LOCAL_API_URL;
 }
 
+/** remote 或 SSH 模式（两种都是有外部依赖的非本地模式） */
 export function isRemoteMode(): boolean {
   const mode = getConnectionConfig().mode;
   return mode === "remote" || mode === "ssh";
 }
 
-/** True only for pure remote HTTP — SSH tunnel has full local access via SSH exec */
+/** 纯 remote HTTP 模式（SSH 不算，因为 SSH 通过 SSH exec 仍有完全的本地访问能力） */
 export function isRemoteOnlyMode(): boolean {
   return getConnectionConfig().mode === "remote";
 }
 
-// Cached API key read from the remote .env when SSH tunnel starts
+/** SSH 隧道缓存：从远程 .env 读取的 API Key（隧道启动时缓存） */
 let _sshRemoteApiKey = "";
 
 export function setSshRemoteApiKey(key: string): void {
@@ -114,6 +136,7 @@ export async function ensureSshTunnelIfNeeded(): Promise<void> {
   }
 }
 
+/** 本地/自定义 provider（不需要 API Key，使用 OpenAI 兼容端点） */
 const LOCAL_PROVIDERS = new Set([
   "custom",
   "lmstudio",
@@ -141,9 +164,9 @@ interface ChatHandle {
   abort: () => void;
 }
 
-// ────────────────────────────────────────────────────
-//  API Server health check
-// ────────────────────────────────────────────────────
+// ═══════════════════════════════════════════════════════════════════════════
+//  API 服务器健康检查 — 调用 /health 端点判断网关是否可接收请求
+// ═══════════════════════════════════════════════════════════════════════════
 
 function isApiServerReady(): Promise<boolean> {
   return new Promise((resolve) => {
@@ -166,9 +189,9 @@ function isApiServerReady(): Promise<boolean> {
   });
 }
 
-// ────────────────────────────────────────────────────
-//  Ensure API server is enabled in config
-// ────────────────────────────────────────────────────
+// ═══════════════════════════════════════════════════════════════════════════
+//  确保 config.yaml 中启用了 API 服务器（桌面端依赖 /v1/chat/completions 端点）
+// ═══════════════════════════════════════════════════════════════════════════
 
 function ensureApiServerConfig(): void {
   try {
@@ -192,9 +215,11 @@ platforms:
   }
 }
 
-// ────────────────────────────────────────────────────
-//  HTTP API streaming (fast path — no process spawn)
-// ────────────────────────────────────────────────────
+// ═══════════════════════════════════════════════════════════════════════════
+//  HTTP API 流式传输（快速路径 — 直接 HTTP 请求，无需派生子进程）
+//  解析 SSE（Server-Sent Events）流，支持自定义事件（hermes.tool.progress）
+//  和标准 data: [DONE] 终止信号
+// ═══════════════════════════════════════════════════════════════════════════
 
 export interface ChatCallbacks {
   onChunk: (text: string) => void;
@@ -219,18 +244,13 @@ type ChatContent =
     >;
 
 /**
- * Build the OpenAI-compatible `content` payload for a user turn.
+ * 构建 OpenAI 兼容的 content 负载。
  *
- * - No attachments → plain string (preserves prompt-cache friendliness for
- *   the all-text path).
- * - Text-file attachments → inlined into the text part as `<file …>…</file>`
- *   wrappers (the gateway rejects `file`/`input_file` content parts, see
- *   gateway/platforms/api_server.py:263).
- * - Image attachments → emitted as `image_url` parts in the OpenAI vision
- *   format, which the gateway accepts and converts for Anthropic providers.
- * - Path-ref attachments → appended as `[Attached file: <abs-path>]` lines
- *   so the agent's existing file-reading skills can pick them up.  Works
- *   for PDFs/docx/binaries the gateway won't pass through inline.
+ * 附件处理策略：
+ * - 无附件 → 纯文本字符串（保留 prompt-cache 友好性）
+ * - 文本文件 → 内联为 <file name="..." mime="...">...</file> 包裹
+ * - 图片 → 转换为 OpenAI vision 格式的 image_url 部分
+ * - 路径引用（PDF/docx 等二进制文件）→ 追加为 [Attached file: <路径>]，由 agent 的文件读取技能处理
  */
 export function buildUserContent(
   text: string,
@@ -340,8 +360,12 @@ function sendMessageViaApi(
     }
   }
 
+  /**
+   * 流式返回为空时的回退探测：发送一次非流式请求以获取真实错误信息。
+   * 避免流式连接静默失败时用户看不到任何错误提示。
+   */
   function probeRealError(): void {
-    // When streaming returns empty, make a non-streaming request to surface the real error
+    // 当流式返回空结果时，发送非流式请求暴露真实错误
     const probeBody = JSON.stringify({
       model: mc.model || "hermes-agent",
       messages: [{ role: "user", content: userContent }],
@@ -384,7 +408,7 @@ function sendMessageViaApi(
     probeReq.end();
   }
 
-  /** Handle a custom SSE event (non-data lines with `event:` prefix). */
+  /** 处理自定义 SSE 事件（带 event: 前缀的非标准 data 行，如 hermes.tool.progress） */
   function processCustomEvent(eventType: string, data: string): void {
     if (eventType === "hermes.tool.progress" && cb.onToolProgress) {
       try {
@@ -398,6 +422,13 @@ function sendMessageViaApi(
     }
   }
 
+  /**
+   * 解析单条 SSE data 行：
+   * - [DONE] → 流结束
+   * - JSON → 提取 delta.content（增量文本）或 error（错误信息）
+   * - 解析 usage 信息（token 消耗、成本、速率限制）
+   * 返回 true 表示流已结束。
+   */
   function processSseData(data: string): boolean {
     if (data === "[DONE]") {
       if (hasContent) {
@@ -485,7 +516,7 @@ function sendMessageViaApi(
 
       let buffer = "";
 
-      /** Parse an SSE block which may contain `event:` and `data:` lines. */
+      /** 解析一个 SSE 块（可能包含 event: 和 data: 行） */
       function processSseBlock(block: string): boolean {
         let eventType = "";
         let dataLine = "";
@@ -554,9 +585,10 @@ function sendMessageViaApi(
   };
 }
 
-// ────────────────────────────────────────────────────
-//  CLI fallback (slow path — spawns process)
-// ────────────────────────────────────────────────────
+// ═══════════════════════════════════════════════════════════════════════════
+//  CLI 回退路径（慢速 — 派生子进程调用 hermes-agent CLI）
+//  仅在 API 服务器不可达时使用。解析 stdout 输出，过滤 UI 噪音行。
+// ═══════════════════════════════════════════════════════════════════════════
 
 const NOISE_PATTERNS = [/^[╭╰│╮╯─┌┐└┘┤├┬┴┼]/, /⚕\s*Hermes/];
 
@@ -793,9 +825,14 @@ function sendMessageViaCli(
   };
 }
 
-// ────────────────────────────────────────────────────
-//  Public API: auto-routes to HTTP API or CLI fallback
-// ────────────────────────────────────────────────────
+// ═══════════════════════════════════════════════════════════════════════════
+//  公开 API：sendMessage — 自动路由到 HTTP API 或 CLI 回退
+//
+//  策略：
+//  - remote/SSH 模式 → 始终 HTTP API
+//  - local 模式 → 缓存 API 可用性，优先 HTTP，不可用则 CLI
+//  - 首次调用时触发延迟初始化（ensureApiServerConfig + 健康轮询）
+// ═══════════════════════════════════════════════════════════════════════════
 
 let apiServerAvailable: boolean | null = null; // cached after first check
 
@@ -841,7 +878,7 @@ export async function sendMessage(
   return sendMessageViaCli(message, cb, profile, resumeSessionId, attachments);
 }
 
-// Lazy init — called on first sendMessage or gateway start
+// 延迟初始化 — 在首次 sendMessage 或网关启动时触发，避免启动时不必要的配置写入和轮询
 let _initialized = false;
 let _healthCheckInterval: ReturnType<typeof setInterval> | null = null;
 
@@ -873,9 +910,14 @@ export function stopHealthPolling(): void {
   }
 }
 
-// ────────────────────────────────────────────────────
-//  Gateway management
-// ────────────────────────────────────────────────────
+// ═══════════════════════════════════════════════════════════════════════════
+//  网关生命周期管理
+//
+//  - 以 detached 模式 spawn Python 网关进程，注入 profile .env 中的所有 API Key
+//  - 通过 PID 文件 (gateway.pid) 追踪进程状态
+//  - 安全防护：remote/SSH 模式下拒绝启动本地网关（防止 ENOENT 错误）
+//  - 停止时清理 PID 文件，防止脏 PID 被分配给不相关进程
+// ═══════════════════════════════════════════════════════════════════════════
 
 let gatewayProcess: ChildProcess | null = null;
 let gatewayStartedByApp = false;

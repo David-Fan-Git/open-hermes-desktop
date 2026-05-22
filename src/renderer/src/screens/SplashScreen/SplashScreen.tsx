@@ -1,3 +1,8 @@
+/**
+ * SplashScreen — 应用启动画面（品牌动画）。
+ * 挂载后立即回调 onFinished，实际停留时间由 App.tsx 中的 SPLASH_MIN_MS 控制。
+ */
+
 import { useEffect } from "react";
 import splashBg from "../../assets/hermesbg.webp";
 import splashLogo from "../../assets/splashtext-w.webp";

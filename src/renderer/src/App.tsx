@@ -1,3 +1,24 @@
+/**
+ * ============================================================================
+ * src/renderer/src/App.tsx — 渲染进程入口组件
+ * ============================================================================
+ *
+ * 职责：
+ * 1. 应用启动时的 安装检测与路由（splash → welcome → installing → setup → main）
+ * 2. 根据连接模式（local/remote/ssh）分发启动逻辑
+ * 3. 管理全局错误状态和验证警告
+ *
+ * 启动流程（runInstallCheck）：
+ * - SSH 模式 → 建立 SSH 隧道 → 直接进入 main
+ * - remote 模式 → 测试远程连接 → 成功进 main，失败回 welcome
+ * - local 模式 → checkInstall → 未安装进 welcome / 无 API Key 进 setup / 正常进 main
+ *
+ * 状态管理：
+ * - 不使用 Redux/Zustand，全部用 React useState
+ * - screen 状态驱动页面路由（手动切换，非 React Router）
+ * - 全局状态下沉到 Layout 组件
+ */
+
 import { useState, useEffect, useCallback } from "react";
 import { ThemeProvider } from "./components/ThemeProvider";
 import ErrorBoundary from "./components/ErrorBoundary";
@@ -7,11 +28,12 @@ import Setup from "./screens/Setup/Setup";
 import Layout from "./screens/Layout/Layout";
 import SplashScreen from "./screens/SplashScreen/SplashScreen";
 
+/** 应用屏幕状态：启动画面 → 欢迎 → 安装 → 配置 → 主工作区 */
 type Screen = "splash" | "welcome" | "installing" | "setup" | "main";
 
-// Minimum time the splash stays visible so the brand animation plays
-// through. Tracks the splash logo fade-in duration in main.css.
+// 启动画面最短显示时间，保证品牌动画播放完成（对应 main.css 中 logo 淡入动画时长）
 const SPLASH_MIN_MS = 1300;
+
 
 function App(): React.JSX.Element {
   const [screen, setScreen] = useState<Screen>("splash");
@@ -19,14 +41,15 @@ function App(): React.JSX.Element {
   const [connectionMode, setConnectionMode] = useState<
     "local" | "remote" | "ssh"
   >("local");
-  // Soft warning: install files exist but the deep `verifyInstall` probe
-  // failed (e.g. slow Python startup, restricted network). We surface this
-  // as a dismissible banner instead of bouncing the user back to Welcome,
-  // which previously trapped restricted-network users in a reinstall
-  // loop on every launch (#130).
+  /** 软警告：安装文件存在但深度验证（verifyInstall）失败。
+   *  以可关闭的横幅形式呈现，而非将用户踢回 Welcome（之前会导致受限网络用户陷入每次启动重装循环，见 #130）。 */
   const [verifyWarning, setVerifyWarning] = useState(false);
   const isMac = window.electron?.process?.platform === "darwin";
 
+  /**
+   * 核心启动逻辑：根据连接模式检查安装状态并决定下一个页面。
+   * 保证 splash 至少显示 SPLASH_MIN_MS 毫秒，然后在后台延迟运行深度验证。
+   */
   const runInstallCheck = useCallback(async () => {
     const startedAt = Date.now();
     let next: Screen = "welcome";
@@ -140,6 +163,7 @@ function App(): React.JSX.Element {
     setVerifyWarning(false);
   }
 
+  /** 根据 screen 状态渲染对应页面（共 6 个页面状态） */
   function renderScreen(): React.JSX.Element {
     switch (screen) {
       case "splash":

@@ -10,10 +10,22 @@ interface UseChatIPCArgs {
 }
 
 /**
- * Registers all chat-related IPC listeners once and tears them down on unmount.
+ * ============================================================================
+ * useChatIPC.ts — 聊天 IPC 事件监听 Hook
+ * ============================================================================
  *
- * Each listener writes through the provided setters; consumers should pass
- * stable `useState`/`useDispatch` setters (React guarantees identity).
+ * 职责：在组件挂载时注册所有 SSE 流式事件监听器（main→renderer 推送通道），
+ * 在组件卸载时自动清理所有监听器（返回的 cleanup 函数）。
+ *
+ * 监听的推送事件（全部来自主进程的 event.sender.send）：
+ * - chat-chunk       → 增量文本 → 追加到最后一条 assistant 消息的 content
+ * - chat-done        → 流结束 → 记录 sessionId，标记 loading=false
+ * - chat-tool-progress → 工具调用进度 → 更新进度指示器
+ * - chat-usage       → Token 用量 + 成本 → 更新 footer 的用量显示
+ * - chat-error       → 错误信息 → 显示错误并标记 loading=false
+ *
+ * 每个监听器通过 cleanup 模式解绑（window.hermesAPI.on* 返回 () => void），
+ * useEffect 的 cleanup 函数中调用所有解绑函数。
  */
 export function useChatIPC({
   setMessages,

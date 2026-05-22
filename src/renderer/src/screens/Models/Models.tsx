@@ -1,3 +1,8 @@
+/**
+ * Models 页面 — 用户已保存的模型配置列表（增删改查）。
+ * 支持从 Provider 自动发现模型 ID（useDiscoveredModels）实现模型名称自动补全。
+ */
+
 import { useState, useEffect, useCallback } from "react";
 import { Plus, Trash, Search, X } from "../../assets/icons";
 import { PROVIDERS } from "../../constants";

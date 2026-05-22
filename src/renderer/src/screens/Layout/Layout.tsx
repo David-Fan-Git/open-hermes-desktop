@@ -1,4 +1,24 @@
+/**
+ * ============================================================================
+ * Layout.tsx — 主工作区布局组件
+ * ============================================================================
+ *
+ * 这是渲染进程的核心组件，管理所有子页面的切换和全局状态。
+ *
+ * 状态管理（全部使用 useState，不使用 Redux/Zustand）：
+ * - view: 当前显示的页面（共 14 个导航视图）
+ * - messages / currentSessionId / activeProfile: 聊天会话状态
+ * - remoteMode: 远程纯 HTTP 模式标记（用于限制某些页面显示）
+ * - updateState: 自动更新状态机（检查→下载→就绪→错误）
+ *
+ * Tab 懒加载策略：
+ * - visitedViews Set 追踪已访问过的页面
+ * - 首次访问时挂载组件，之后保持挂载状态
+ * - 通过 display:none 切换可见性（避开了每次切换时的 IPC 重查 + DOM 重建）
+ */
+
 import { useState, useCallback, useEffect } from "react";
+// ═══ 14 个子页面组件 ═══
 import Chat, { ChatMessage } from "../Chat/Chat";
 import Sessions from "../Sessions/Sessions";
 import Agents from "../Agents/Agents";
@@ -81,18 +101,19 @@ function Layout({
   onDismissVerifyWarning,
 }: LayoutProps = {}): React.JSX.Element {
   const { t } = useI18n();
-  const [view, setView] = useState<View>("chat");
-  const [messages, setMessages] = useState<ChatMessage[]>([]);
-  const [currentSessionId, setCurrentSessionId] = useState<string | null>(null);
-  const [activeProfile, setActiveProfile] = useState("default");
-  // Tabs lazy-mount on first visit, then stay mounted (display:none toggle).
-  // Keeps IPC refetch / DOM rebuild off the tab-switch hot path.
+  const [view, setView] = useState<View>("chat"); // 当前显示的页面
+  const [messages, setMessages] = useState<ChatMessage[]>([]); // 聊天消息列表
+  const [currentSessionId, setCurrentSessionId] = useState<string | null>(null); // 当前会话 ID
+  const [activeProfile, setActiveProfile] = useState("default"); // 活跃 profile
+  /** Tab 懒加载：首次访问时挂载组件，之后通过 display:none toggle 保持挂载。
+   *  避免每次切换时触发 IPC 重复查询和 DOM 重建。 */
   const [visitedViews, setVisitedViews] = useState<Set<View>>(
     () => new Set<View>(["chat"]),
   );
-  // Remote-only mode — SSH tunnel has full access; only pure HTTP remote mode restricts screens
+  /** 纯 remote HTTP 模式标记（SSH 不算——SSH 通过隧道有完整本地文件访问能力） */
   const [remoteMode, setRemoteMode] = useState(false);
 
+  /** 页面切换样式：当前可见 → flex，隐藏 → display:none（保持 DOM 挂载） */
   const paneStyle = (target: View): React.CSSProperties => ({
     display: view === target ? "flex" : "none",
     flex: 1,
@@ -105,12 +126,14 @@ function Layout({
     setView(v);
   }, []);
 
-  // Re-check remote mode on tab switch (picks up Settings changes)
+  // 每次切换页面时重新检查远程模式（捕捉用户在 Settings 中的修改）
   useEffect(() => {
     window.hermesAPI.isRemoteOnlyMode().then(setRemoteMode);
   }, [view]);
 
-  // Auto-update state
+  // ═══ 自动更新状态机 ═══
+  // 状态流转：available → downloading → ready（或 error）
+  // 通过 electron-updater 推送事件驱动状态转换
   const [updateVersion, setUpdateVersion] = useState<string | null>(null);
   const [updateState, setUpdateState] = useState<
     "available" | "downloading" | "ready" | "error" | null
@@ -164,15 +187,15 @@ function Layout({
     }
   }
 
+  /** 新建会话：中断当前活跃聊天，清空消息列表，跳转到聊天页 */
   const handleNewChat = useCallback(() => {
-    // Abort any in-flight chat before clearing
     window.hermesAPI.abortChat();
     setMessages([]);
     setCurrentSessionId(null);
     goTo("chat");
   }, [goTo]);
 
-  // Listen for menu IPC events (Cmd+N, Cmd+K from app menu)
+  // 监听原生菜单栏 IPC 事件（Cmd+N → 新聊天，Cmd+K → 搜索会话）
   useEffect(() => {
     const cleanupNewChat = window.hermesAPI.onMenuNewChat(() => {
       handleNewChat();

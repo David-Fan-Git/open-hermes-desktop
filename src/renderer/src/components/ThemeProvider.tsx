@@ -1,3 +1,10 @@
+/**
+ * ThemeProvider — 主题管理（亮色/暗色/跟随系统）
+ *
+ * 状态持久化到 localStorage，系统偏好通过 matchMedia('(prefers-color-scheme: dark)') 检测。
+ * 通过 React Context 向所有子组件提供 { theme, resolved, setTheme }。
+ */
+
 import { createContext, useContext, useEffect, useState } from "react";
 
 type Theme = "light" | "dark" | "system";

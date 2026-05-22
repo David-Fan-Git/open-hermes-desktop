@@ -1,3 +1,22 @@
+/**
+ * ============================================================================
+ * Chat.tsx — 聊天主组件（编排器）
+ * ============================================================================
+ *
+ * 职责：整合所有聊天子组件和 hooks，不直接处理 IPC 或消息逻辑。
+ *
+ * 子组件树：
+ *   Chat → ChatHeader + ModelPicker + MessageList(MessageRow[]) + ChatInput
+ *
+ * 6 个聊天 hooks 各司其职：
+ *   useChatIPC       → 注册 IPC 事件监听（chunk/done/error/usage/tool-progress）
+ *   useChatActions   → 发送/中断/快捷提问 + 会话生命周期
+ *   useChatScroll    → 自动滚动 + 用户手动覆盖检测
+ *   useModelConfig   → provider/model/baseUrl 配置获取和更新
+ *   useFastMode      → /fast 快捷模式切换
+ *   useLocalCommands → / 命令的客户端本地处理和路由
+ */
+
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ChatInput, type ChatInputHandle } from "./ChatInput";
 import { ChatHeader } from "./ChatHeader";

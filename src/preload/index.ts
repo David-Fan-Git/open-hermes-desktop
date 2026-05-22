@@ -1,7 +1,28 @@
+/**
+ * ============================================================================
+ * src/preload/index.ts — 预加载桥接层
+ * ============================================================================
+ *
+ * 这是 Electron 的 preload 脚本，在主进程和渲染进程之间建立安全的通信桥梁。
+ *
+ * 核心机制：
+ * - contextBridge.exposeInMainWorld() 将 API 安全地暴露到渲染进程的 window 对象
+ * - 渲染进程通过 window.hermesAPI.* 和 window.electron.* 调用所有功能
+ * - 底层使用 ipcRenderer.invoke (请求/响应) 和 ipcRenderer.on (推送事件订阅)
+ *
+ * 命名约定：
+ * - 请求/响应方法：直接返回 Promise（内部调用 ipcRenderer.invoke）
+ * - 推送事件方法：on* 前缀，返回清理函数（() => void），用于 React useEffect 的 cleanup
+ *
+ * 注意：webUtils.getPathForFile 直接在 preload 中调用（非 IPC 通道），
+ * 因为它是 Electron 原生 preload API，不支持跨进程调用。
+ */
+
 import { contextBridge, ipcRenderer, webUtils } from "electron";
 import type { AppLocale } from "../shared/i18n/types";
 import type { Attachment } from "../shared/attachments";
 
+/** 暴露平台信息（进程类型、Chrome/Electron/Node 版本） */
 const electronAPI = {
   process: {
     platform: process.platform,
@@ -13,8 +34,14 @@ const electronAPI = {
   },
 };
 
+/**
+ * Hermes API — 桌面端全部功能的类型化接口。
+ * 共约 90 个方法，涵盖：安装、配置、聊天、会话、配置文件、内存、灵魂、工具、技能、看板等。
+ */
 const hermesAPI = {
-  // Installation
+  // ═══════════════════════════════════════════════════════════════════════
+  // 安装
+  // ═══════════════════════════════════════════════════════════════════════
   checkInstall: (): Promise<{
     installed: boolean;
     configured: boolean;
@@ -52,7 +79,9 @@ const hermesAPI = {
     return () => ipcRenderer.removeListener("install-progress", handler);
   },
 
-  // Hermes engine info
+  // ═══════════════════════════════════════════════════════════
+  // Hermes 引擎信息（版本、健康检查、更新、迁移）
+  // ═══════════════════════════════════════════════════════════
   getHermesVersion: (): Promise<string | null> =>
     ipcRenderer.invoke("get-hermes-version"),
   refreshHermesVersion: (): Promise<string | null> =>
@@ -72,7 +101,9 @@ const hermesAPI = {
   setLocale: (locale: AppLocale): Promise<AppLocale> =>
     ipcRenderer.invoke("set-locale", locale),
 
-  // Configuration (profile-aware)
+  // ═══════════════════════════════════════════════════════════
+  // 配置管理（.env、config.yaml、模型配置）—— 支持 profile 参数
+  // ═══════════════════════════════════════════════════════════
   getEnv: (profile?: string): Promise<Record<string, string>> =>
     ipcRenderer.invoke("get-env", profile),
 
@@ -101,7 +132,9 @@ const hermesAPI = {
   ): Promise<boolean> =>
     ipcRenderer.invoke("set-model-config", provider, model, baseUrl, profile),
 
-  // Connection mode (local / remote / ssh)
+  // ═══════════════════════════════════════════════════════════
+  // 连接模式（local / remote / ssh）
+  // ═══════════════════════════════════════════════════════════
   isRemoteMode: (): Promise<boolean> => ipcRenderer.invoke("is-remote-mode"),
   isRemoteOnlyMode: (): Promise<boolean> =>
     ipcRenderer.invoke("is-remote-only-mode"),
@@ -171,7 +204,9 @@ const hermesAPI = {
 
   stopSshTunnel: (): Promise<boolean> => ipcRenderer.invoke("stop-ssh-tunnel"),
 
-  // Chat
+  // ═══════════════════════════════════════════════════════════
+  // 聊天 — 消息发送、中断、附件暂存、模型发现、SSE 事件订阅
+  // ═══════════════════════════════════════════════════════════
   sendMessage: (
     message: string,
     profile?: string,
@@ -284,7 +319,9 @@ const hermesAPI = {
     return () => ipcRenderer.removeListener("chat-error", handler);
   },
 
-  // Gateway
+  // ═══════════════════════════════════════════════════════════
+  // 网关 / 平台开关 / 会话 / 配置文件 / 内存 / 灵魂 / 工具 / 技能
+  // ═══════════════════════════════════════════════════════════
   startGateway: (): Promise<boolean> => ipcRenderer.invoke("start-gateway"),
   stopGateway: (): Promise<boolean> => ipcRenderer.invoke("stop-gateway"),
   gatewayStatus: (): Promise<boolean> => ipcRenderer.invoke("gateway-status"),
@@ -435,7 +472,7 @@ const hermesAPI = {
   ): Promise<{ success: boolean; error?: string }> =>
     ipcRenderer.invoke("uninstall-skill", name, profile),
 
-  // Session cache (fast local cache with generated titles)
+  // 会话缓存（本地 SQLite 快速缓存 + 搜索）
   listCachedSessions: (
     limit?: number,
     offset?: number,
@@ -482,8 +519,7 @@ const hermesAPI = {
     }>
   > => ipcRenderer.invoke("search-sessions", query, limit),
 
-  // Credential Pool (profile-aware: reads/writes the named profile's
-  // auth.json; defaults to the currently active profile when omitted)
+  // 凭证池（管理 auth.json 中的 API Key 轮换池）
   getCredentialPool: (
     profile?: string,
   ): Promise<Record<string, Array<{ key: string; label: string }>>> =>
@@ -527,7 +563,9 @@ const hermesAPI = {
   updateModel: (id: string, fields: Record<string, string>): Promise<boolean> =>
     ipcRenderer.invoke("update-model", id, fields),
 
-  // Claw3D
+  // ═══════════════════════════════════════════════════════════
+  // Claw3D (Hermes Office 3D 可视化)
+  // ═══════════════════════════════════════════════════════════
   claw3dStatus: (): Promise<{
     cloned: boolean;
     installed: boolean;
@@ -594,7 +632,9 @@ const hermesAPI = {
   claw3dStopAdapter: (): Promise<boolean> =>
     ipcRenderer.invoke("claw3d-stop-adapter"),
 
-  // Updates
+  // ═══════════════════════════════════════════════════════════
+  // 自动更新
+  // ═══════════════════════════════════════════════════════════
   checkForUpdates: (): Promise<string | null> =>
     ipcRenderer.invoke("check-for-updates"),
   downloadUpdate: (): Promise<boolean> => ipcRenderer.invoke("download-update"),
@@ -635,7 +675,9 @@ const hermesAPI = {
     return () => ipcRenderer.removeListener("update-error", handler);
   },
 
-  // Menu events (from native menu bar)
+  // ═══════════════════════════════════════════════════════════
+  // 菜单事件（来自原生菜单栏 → 渲染进程）
+  // ═══════════════════════════════════════════════════════════
   onMenuNewChat: (callback: () => void): (() => void) => {
     const handler = (): void => callback();
     ipcRenderer.on("menu-new-chat", handler);
@@ -821,6 +863,12 @@ const hermesAPI = {
     ipcRenderer.invoke("read-logs", logFile, lines),
 };
 
+/**
+ * 将 API 暴露到渲染进程的 window 对象。
+ *
+ * 生产环境：通过 contextBridge（contextIsolation: true 时安全暴露）
+ * 开发/测试回退：直接赋值到 window（仅在 contextIsolation: false 时使用）
+ */
 if (process.contextIsolated) {
   try {
     contextBridge.exposeInMainWorld("electron", electronAPI);

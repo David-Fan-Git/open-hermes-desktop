@@ -2,11 +2,11 @@ import { useCallback, useEffect, useRef } from "react";
 import type { ChatMessage } from "../types";
 
 /**
- * Auto-scroll behavior for the chat messages container.
+ * useChatScroll — 聊天消息容器自动滚动行为。
  *
- * - Tracks whether the user has manually scrolled up; pauses auto-scroll in that case.
- * - Re-engages auto-scroll when a new user message is sent.
- * - Exposes the container ref and a bottom sentinel ref to be placed in JSX.
+ * - 跟踪用户是否手动向上滚动 → 暂停自动滚动
+ * - 用户发送新消息时重新启用自动滚动
+ * - 暴露 containerRef 和 bottomRef（底部哨兵），供 JSX 中放置
  */
 export function useChatScroll(messages: ChatMessage[]): {
   containerRef: React.RefObject<HTMLDivElement | null>;

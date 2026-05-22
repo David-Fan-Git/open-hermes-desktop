@@ -1,3 +1,20 @@
+/**
+ * ============================================================================
+ * sudoCreds.ts — sudo 凭证预热缓存
+ * ============================================================================
+ *
+ * 职责：在安装流程开始前预热 sudo 的凭证缓存，防止后续子进程因无 TTY 而卡死。
+ *
+ * 工作原理：
+ * 1. sudo -n -v: 检查是否已有有效凭证（NOPASSWD 配置或缓存未过期）
+ * 2. 如果第 1 步失败 → 弹出 GUI 密码对话框
+ * 3. sudo -S -v: 用用户输入的密码验证并缓存凭证（默认 15 分钟有效）
+ * 4. 启动 keepalive 定时器，每隔一段时间刷新凭证缓存
+ *
+ * 平台限制：仅在 Linux 上使用（macOS 的 sudo 行为不同，Windows 无 sudo）。
+ * 主要解决 Playwright 安装时的 sudo apt-get 卡死问题（issue #104, #109）。
+ */
+
 import { BrowserWindow, ipcMain, type IpcMainEvent } from "electron";
 import { spawn } from "child_process";
 import { join } from "path";
